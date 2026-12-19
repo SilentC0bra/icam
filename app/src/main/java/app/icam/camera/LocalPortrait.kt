@@ -22,47 +22,83 @@ internal class LocalPortrait(context: Context) : Closeable {
     private var engine: Interpreter? = null
     private val side = 256
     private val count = side * side
-    internal enum class Outcome { APPLIED, NO_PERSON, NO_BACKGROUND, MEMORY }
+    internal data class Draft(
+        val preview: Bitmap,
+        val orientation: Int,
+        val pixels: IntArray?,
+        val mask: FloatArray?,
+        val note: String?
+    ) {
+        val adjustable get() = mask != null && pixels != null && note == null
+    }
 
-    /** Call from the single capture worker. The source is never changed. */
-    fun render(source: File, output: File): Outcome {
+    /** Run once per shutter press, on the capture worker. The source stays untouched. */
+    fun prepare(source: File): Draft {
         val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
         BitmapFactory.decodeFile(source.path,bounds)
         if(bounds.outWidth<=0||bounds.outHeight<=0) throw IOException("Cannot decode the camera JPEG")
-        val memory=Runtime.getRuntime()
-        val available=memory.maxMemory()-(memory.totalMemory()-memory.freeMemory())
-        if(bounds.outWidth.toLong()*bounds.outHeight*4 + 20_000_000L > available) return Outcome.MEMORY
         val exif=ExifInterface(source)
         val orientation=exif.getAttributeInt(ExifInterface.TAG_ORIENTATION,ExifInterface.ORIENTATION_NORMAL).coerceIn(1,8)
-        val below=min(bounds.outWidth,bounds.outHeight)
         var sample=1
-        while(below/(sample*2)>=side) sample*=2
-        val small=BitmapFactory.decodeFile(source.path,BitmapFactory.Options().apply { inSampleSize=sample }) ?: throw IOException("Cannot decode portrait input")
-        val sized=Bitmap.createScaledBitmap(small,side,side,true)
-        if(sized!==small) small.recycle()
-        val rotated=if(orientation==1) sized else Bitmap.createBitmap(sized,0,0,side,side,Matrix().apply {
-            if(exif.isFlipped) setScale(-1f,1f)
-            postRotate(exif.rotationDegrees.toFloat())
-        },true).also { if(it!==sized) sized.recycle() }
-        val pixels=IntArray(count)
-        rotated.getPixels(pixels,0,side,0,0,side,side)
-        rotated.recycle()
-        val mask=confidence(pixels)
-        if(mask.count { it>=.82f }<90) return Outcome.NO_PERSON
-        if(mask.count { it<=.24f }<655) return Outcome.NO_BACKGROUND
-        val smooth=FloatArray(count) { i ->
-            val t=((mask[i]-.28f)/.54f).coerceIn(0f,1f)
-            t*t*(3f-2f*t)
+        while(max(bounds.outWidth,bounds.outHeight)/sample>960) sample*=2
+        val preview=BitmapFactory.decodeFile(source.path,BitmapFactory.Options().apply { inSampleSize=sample })
+            ?: throw IOException("Cannot decode portrait preview")
+        if(!hasFullSizeMemory(bounds.outWidth,bounds.outHeight))
+            return Draft(preview,orientation,null,null,"Not enough memory for full-resolution blur. You can save without blur.")
+        return try {
+            val shortEdge=min(bounds.outWidth,bounds.outHeight)
+            var modelSample=1
+            while(shortEdge/(modelSample*2)>=side) modelSample*=2
+            val input=if(sample==modelSample) preview else BitmapFactory.decodeFile(source.path,BitmapFactory.Options().apply { inSampleSize=modelSample })
+                ?: throw IOException("Cannot decode portrait input")
+            val sized=Bitmap.createScaledBitmap(input,side,side,true)
+            if(input!==preview && input!==sized) input.recycle()
+            val oriented=display(sized,orientation)
+            val pixels=IntArray(count)
+            oriented.getPixels(pixels,0,side,0,0,side,side)
+            if(oriented!==sized) oriented.recycle()
+            if(sized!==preview) sized.recycle()
+            val mask=confidence(pixels)
+            when {
+                mask.count { it>=.82f }<90 -> Draft(preview,orientation,null,null,"No person detected. You can save without blur.")
+                mask.count { it<=.24f }<655 -> Draft(preview,orientation,null,null,"Not enough background in the frame. You can save without blur.")
+                else -> Draft(preview,orientation,pixels,FloatArray(count) { i ->
+                    val t=((mask[i]-.28f)/.54f).coerceIn(0f,1f)
+                    t*t*(3f-2f*t)
+                },null)
+            }
+        } catch (e:Exception) {
+            android.util.Log.w("icam","Portrait segmentation unavailable",e)
+            Draft(preview,orientation,null,null,"Portrait blur isn't available for this photo. You can save without blur.")
+        } catch(e:LinkageError) {
+            android.util.Log.w("icam","Portrait runtime unavailable",e)
+            Draft(preview,orientation,null,null,"Portrait blur isn't available for this photo. You can save without blur.")
         }
-        val blurred=background(pixels,smooth)
+    }
+
+    fun preview(draft: Draft,strength: Int): Bitmap {
+        val image=if(strength==0||!draft.adjustable) draft.preview else
+            checkNotNull(draft.preview.copy(Bitmap.Config.ARGB_8888,true)).also { apply(it,draft,strength) }
+        val oriented=display(image,draft.orientation)
+        if(oriented!==image && image!==draft.preview) image.recycle()
+        return oriented
+    }
+
+    /** Save only on explicit user action. At zero the caller copies the original JPEG directly. */
+    fun render(draft: Draft,source: File,output: File,strength: Int) {
+        require(strength in 1..100 && draft.adjustable)
+        val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+        BitmapFactory.decodeFile(source.path,bounds)
+        if(!hasFullSizeMemory(bounds.outWidth,bounds.outHeight)) throw IOException("Not enough memory for full-resolution blur")
         val image=BitmapFactory.decodeFile(source.path,BitmapFactory.Options().apply {
             inMutable=true; inPreferredConfig=Bitmap.Config.ARGB_8888
         }) ?: throw IOException("Cannot decode full-size portrait")
         try {
-            blendInto(image,smooth,blurred,orientation)
+            apply(image,draft,strength)
             output.outputStream().use { if(!image.compress(Bitmap.CompressFormat.JPEG,100,it)) throw IOException("Cannot encode portrait") }
         } finally { image.recycle() }
-        // Keep the camera's orientation. Compositing was done in its original pixel coordinates.
+        val exif=ExifInterface(source)
+        // Keep the camera orientation and metadata, since the pixels remain in camera coordinates.
         ExifInterface(output).apply {
             for(tag in arrayOf(ExifInterface.TAG_ORIENTATION,ExifInterface.TAG_DATETIME,
                 ExifInterface.TAG_DATETIME_ORIGINAL,ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
@@ -73,7 +109,29 @@ internal class LocalPortrait(context: Context) : Closeable {
             }
             saveAttributes()
         }
-        return Outcome.APPLIED
+    }
+
+    private fun hasFullSizeMemory(w:Int,h:Int):Boolean {
+        val memory=Runtime.getRuntime()
+        val available=memory.maxMemory()-(memory.totalMemory()-memory.freeMemory())
+        return w>0&&h>0&&w.toLong()*h*4+20_000_000L<=available
+    }
+    private fun display(input:Bitmap,orientation:Int):Bitmap {
+        if(orientation==1) return input
+        val flip=orientation in intArrayOf(2,4,5,7)
+        val rotation=when(orientation) { 3,4 -> 180f; 5,8 -> 270f; 6,7 -> 90f; else -> 0f }
+        return Bitmap.createBitmap(input,0,0,input.width,input.height,Matrix().apply {
+            if(flip) setScale(-1f,1f)
+            if(rotation!=0f) postRotate(rotation)
+        },true)
+    }
+    private fun apply(image:Bitmap,draft:Draft,strength:Int) {
+        val mask=checkNotNull(draft.mask)
+        val pixels=checkNotNull(draft.pixels)
+        val scale=strength/100f
+        val radii=intArrayOf((18*scale).roundToInt().coerceAtLeast(1),
+            (20*scale).roundToInt().coerceAtLeast(1),(18*scale).roundToInt().coerceAtLeast(1))
+        blendInto(image,mask,background(pixels,mask,radii),draft.orientation,(strength/14f).coerceAtMost(1f))
     }
 
     private fun confidence(pixels:IntArray):FloatArray {
@@ -97,20 +155,20 @@ internal class LocalPortrait(context: Context) : Closeable {
     }
 
     /** Blur only background colors so the person doesn't bleed into their own silhouette. */
-    private fun background(pixels:IntArray,mask:FloatArray):Array<FloatArray> {
+    private fun background(pixels:IntArray,mask:FloatArray,radii:IntArray):Array<FloatArray> {
         val w=FloatArray(count){ (1f-mask[it]).let { x -> x*x } }
-        val blurredWeight=blur(w)
+        val blurredWeight=blur(w,radii)
         return Array(3) { c ->
             val shift=16-c*8
-            val ordinary=blur(FloatArray(count){ (pixels[it] shr shift and 255).toFloat() })
-            val background=blur(FloatArray(count){ (pixels[it] shr shift and 255)*w[it] })
+            val ordinary=blur(FloatArray(count){ (pixels[it] shr shift and 255).toFloat() },radii)
+            val background=blur(FloatArray(count){ (pixels[it] shr shift and 255)*w[it] },radii)
             FloatArray(count){ i -> if(blurredWeight[i]>.025f) background[i]/blurredWeight[i] else ordinary[i] }
         }
     }
-    private fun blur(input:FloatArray):FloatArray {
+    private fun blur(input:FloatArray,radii:IntArray):FloatArray {
         var src=input
         // Repeated linear-time box passes closely approximate a smooth Gaussian blur.
-        for(radius in intArrayOf(5,6,5)) {
+        for(radius in radii) {
             val across=FloatArray(count)
             val out=FloatArray(count)
             val window=2*radius+1
@@ -135,7 +193,7 @@ internal class LocalPortrait(context: Context) : Closeable {
         }
         return src
     }
-    private fun blendInto(image:Bitmap,mask:FloatArray,bg:Array<FloatArray>,orientation:Int) {
+    private fun blendInto(image:Bitmap,mask:FloatArray,bg:Array<FloatArray>,orientation:Int,mix:Float) {
         val row=IntArray(image.width)
         val stepsX=Array(image.width){ i -> grid(i,image.width) }
         val stepsY=Array(image.height){ i -> grid(i,image.height) }
@@ -157,7 +215,7 @@ internal class LocalPortrait(context: Context) : Closeable {
                     8 -> { a=iy; b=revX[x] }
                     else -> { a=ix; b=iy }
                 }
-                val weight=sample(mask,a,b).coerceIn(0f,1f)
+                val weight=1f-(1f-sample(mask,a,b).coerceIn(0f,1f))*mix
                 if(weight>=.998f) continue
                 val p=row[x]
                 var q=0xff000000.toInt()

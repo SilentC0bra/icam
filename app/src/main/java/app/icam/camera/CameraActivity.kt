@@ -6,13 +6,20 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.net.Uri
+import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import android.graphics.Color
@@ -45,13 +52,20 @@ import kotlin.math.*
 
 @OptIn(ExperimentalCamera2Interop::class)
 class CameraActivity : ComponentActivity() {
-    private enum class Mode(val label: String) { VIDEO("VIDEO"), PHOTO("PHOTO"), PORTRAIT("PORTRAIT"), NIGHT("NIGHT"), PANO("PANO"), PRO("PRO") }
+    private enum class Mode(val label: String) { VIDEO("VIDEO"), PHOTO("PHOTO"), PORTRAIT("PORTRAIT"), NIGHT("NIGHT"), PANO("PANO"), DOCS("DOCS"), PRO("PRO") }
     private enum class Ratio(val label:String, val value:Rational?) {
         NATIVE("Native",null), STANDARD("4:3", Rational(3,4)), SQUARE("1:1", Rational(1,1)), WIDE("16:9",Rational(9,16))
     }
     private lateinit var root: FrameLayout
     private lateinit var preview: PreviewView
     private lateinit var framing: FramingOverlay
+    private lateinit var horizon: HorizonView
+    private lateinit var focusLockLabel: TextView
+    private var holdGeneration=0
+    private var exposureLocked=false
+    private var confirmedLock=false
+    private var levelEnabled=false
+    private var sensorsActive=false
     private lateinit var mask: View
     private lateinit var bar: ModeStrip
     private lateinit var transitionCover: ImageView
@@ -80,7 +94,16 @@ class CameraActivity : ComponentActivity() {
     private var currentMode = Mode.PHOTO
     private var outgoing: Bitmap? = null
     private var transitionToken=0
-    private var localPortraitDidFail=false
+    private var preferOemPortrait=false
+    private var portraitStrength=32
+    private class ReviewSession(val source:File,val style:PhotoStyle,var strength:Int,val view:PortraitReview) {
+        var draft:LocalPortrait.Draft?=null
+        var pending=false
+        var saving=false
+        var note="Move the slider to compare the background."
+    }
+    private var review:ReviewSession?=null
+    private var sceneryAccessibility=ArrayList<Pair<View,Int>>()
     private var portraitUsingNative=false
     private val localRenderer=lazy { LocalPortrait(applicationContext) }
     private val portraitRenderer by localRenderer
@@ -93,6 +116,14 @@ class CameraActivity : ComponentActivity() {
     private var panoAvailable = false
     private var panoFov: Double? = null
     private var pano: Panorama? = null
+    private class DocSession(val view:DocumentReview) {
+        var bitmap:Bitmap?=null
+        var adding=false
+    }
+    private var docReview:DocSession?=null
+    private val docPages=mutableListOf<File>()
+    private var stagedPdf:File?=null
+    private var docWriting=false
     private var panoCount = 0 // UI state; Panorama itself is confined to io.
     private var proCaps = ProCaps()
     private var pro = ProSettings()
@@ -135,6 +166,7 @@ class CameraActivity : ComponentActivity() {
         if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) && currentMode == Mode.VIDEO) beginRecording()
     }
     private val storagePerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { pressShutter() }
+    private val pdfTarget=registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> writeDocumentTarget(uri) }
     private val main by lazy { ContextCompat.getMainExecutor(this) }
 
     override fun onCreate(state:Bundle?) {
@@ -142,6 +174,9 @@ class CameraActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window,false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideBars()
+        preferOemPortrait=getPreferences(0).getBoolean("oemPortrait",false)
+        levelEnabled=getPreferences(0).getBoolean("horizonLevel",false)
+        portraitStrength=getPreferences(0).getInt("portraitStrength",32).coerceIn(0,100)
         createUi()
         preview.previewStreamState.observe(this) { state ->
             if(state==PreviewView.StreamState.STREAMING&&outgoing!=null) {
@@ -159,6 +194,10 @@ class CameraActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true){
             override fun handleOnBackPressed() {
                 when {
+                    docReview != null -> closeDocReview()
+                    docWriting -> Unit
+                    docPages.isNotEmpty() -> confirmDiscardDocuments()
+                    review != null -> closePortraitReview()
                     viewer != null -> closeViewer()
                     opened -> showControls(false)
                     pano != null -> cancelPanorama()
@@ -171,6 +210,10 @@ class CameraActivity : ComponentActivity() {
         })
         if(allowed(Manifest.permission.CAMERA)) setupCamera() else capturePerm.launch(Manifest.permission.CAMERA)
         updateThumbnail()
+        io.execute {
+            val old=System.currentTimeMillis()-24*60*60*1000L
+            cacheDir.listFiles()?.filter { (it.name.startsWith("scan_")||it.name.startsWith("portrait_review_"))&&it.lastModified()<old }?.forEach { it.delete() }
+        }
     }
     private fun hideBars() {
         WindowInsetsControllerCompat(window,window.decorView).apply {
@@ -179,11 +222,20 @@ class CameraActivity : ComponentActivity() {
         }
     }
     override fun onWindowFocusChanged(hasFocus:Boolean) { super.onWindowFocusChanged(hasFocus); if(hasFocus) hideBars() }
-    override fun onStop() { super.onStop(); orientationEvents.disable(); clearPreviewCover(); closeViewer(); cancelPanorama(); if(recording!=null) stopRecording(); ticks=0; refresh() }
+    override fun onStop() {
+        super.onStop(); sensorsActive=false; orientationEvents.disable(); clearPreviewCover(); closeViewer(); cancelPanorama()
+        unlockFocus(); if(recording!=null) stopRecording(); ticks=0; refresh()
+    }
     override fun onDestroy() {
         ui.removeCallbacksAndMessages(null); clearPreviewCover()
+        review?.let { session -> if(!session.saving) io.execute { session.source.delete() } }
+        review=null
+        docReview=null
+        val leftovers=docPages.toList(); docPages.clear()
+        val unexported=stagedPdf; stagedPdf=null
+        io.execute { leftovers.forEach { it.delete() }; unexported?.delete() }
         camera?.cameraInfo?.zoomState?.removeObservers(this)
-        if(localRenderer.isInitialized()) io.execute { portraitRenderer.close() }
+        io.execute { if(localRenderer.isInitialized()) portraitRenderer.close() }
         super.onDestroy()
     }
     private fun allowed(p:String) = ContextCompat.checkSelfPermission(this,p)==PackageManager.PERMISSION_GRANTED
@@ -199,6 +251,7 @@ class CameraActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
+        sensorsActive=true; updateHorizon()
         if(::orientationEvents.isInitialized && orientationEvents.canDetectOrientation()) orientationEvents.enable()
         if(::hint.isInitialized && allowed(Manifest.permission.CAMERA) && provider==null && !binding) setupCamera()
     }
@@ -214,6 +267,8 @@ class CameraActivity : ComponentActivity() {
                 cutoutTop=insets.displayCutout?.safeInsetTop ?: 0
                 cutoutBottom=insets.displayCutout?.safeInsetBottom ?: 0
             }
+            review?.view?.setSafePadding(cutoutTop,cutoutBottom)
+            docReview?.view?.setSafePadding(cutoutTop,cutoutBottom)
             arrange(true)
             insets
         }
@@ -227,6 +282,14 @@ class CameraActivity : ComponentActivity() {
         }
         root.addView(transitionCover,FrameLayout.LayoutParams(1,1))
         framing=FramingOverlay(this); root.addView(framing,FrameLayout.LayoutParams(1,1))
+        horizon=HorizonView(this); root.addView(horizon,FrameLayout.LayoutParams(1,1))
+        focusLockLabel=label("AE/AF LOCK",12f,GOLD).apply {
+            background=pill(0xEE27241A.toInt(),dp(14).toFloat()); visibility=View.GONE
+            accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+            contentDescription="Exposure and focus locked. Tap to unlock"
+            setOnClickListener { unlockFocus() }
+        }
+        root.addView(focusLockLabel)
         hint=label("",14f).apply { maxLines=3; setPadding(dp(14),dp(6),dp(14),dp(6)); background=pill(0xCE252525.toInt(),dp(18).toFloat()) }
         root.addView(hint)
         info=label("",13f).apply { letterSpacing=.06f; background=pill(GLASS,dp(15).toFloat(),0x22FFFFFF) }
@@ -241,19 +304,30 @@ class CameraActivity : ComponentActivity() {
             background=pill(0xD5252525.toInt(),dp(14).toFloat())
         }
         root.addView(panoGuide)
+        panoGuide.setOnClickListener {
+            if(currentMode==Mode.PORTRAIT && !taking && !binding && panoAvailable && bokehSupported()) {
+                pick("Portrait processing",arrayOf("Adjustable blur (people)","Phone effect (fixed strength)"),if(portraitUsingNative) 1 else 0) {
+                    val native=it==1
+                    if(native!=portraitUsingNative) {
+                        preferOemPortrait=native; getPreferences(0).edit().putBoolean("oemPortrait",native).apply()
+                        showPreviewCover(); bindCamera()
+                    }
+                }
+            }
+        }
         fun panoButton(title:String,action:()->Unit)=label(title,12f).apply {
             background=pill(GLASS,dp(16).toFloat(),0x50FFFFFF)
             setOnClickListener { action() }
             root.addView(this)
         }
-        panoDone=panoButton("Finish",::finishPanorama)
-        panoCancel=panoButton("Cancel",::cancelPanorama)
+        panoDone=panoButton("Finish") { if(currentMode==Mode.DOCS) exportDocuments() else finishPanorama() }
+        panoCancel=panoButton("Cancel") { if(currentMode==Mode.DOCS) confirmDiscardDocuments() else cancelPanorama() }
         shutter=Glyph(this,"shutter","Take photo",false).apply { setOnClickListener { pressShutter() } }
         flip=Glyph(this,"flip","Switch camera").apply { setOnClickListener { flipCamera() } }
         controls=Glyph(this,"dots","Camera controls").apply { setOnClickListener { showControls(true) } }
         exposure=Glyph(this,"exposure","Exposure").apply { setOnClickListener { showControls(true); exposureDialog() } }
         quickFlash=Glyph(this,"flash","Flash",false).apply { setOnClickListener { toggleFlash() } }
-        quickGrid=Glyph(this,"grid","Grid",false).apply { setOnClickListener { toggleGrid() } }
+        quickGrid=Glyph(this,"grid","Grid",false).apply { setOnClickListener { toggleGrid() }; setOnLongClickListener { toggleLevel(); true } }
         root.addView(shutter); root.addView(flip); root.addView(controls); root.addView(exposure); root.addView(quickFlash); root.addView(quickGrid)
         gallery=FrameLayout(this).apply {
             background=pill(0xFF292927.toInt(),dp(32).toFloat(),0x55FFFFFF); outlineProvider=ViewOutlineProvider.BACKGROUND; clipToOutline=true
@@ -305,13 +379,16 @@ class CameraActivity : ComponentActivity() {
         val ph=min(room,ratioH)
         val pw=if(ph==ratioH) w else (w*ph.toFloat()/ratioH).roundToInt()
         val pfTop= if(ratio==Ratio.SQUARE && currentMode!=Mode.VIDEO) frameTop+(standardH-ph).coerceAtLeast(0)/2 else frameTop
-        val expanded=currentMode==Mode.VIDEO || ratio==Ratio.WIDE || (ratio==Ratio.NATIVE && nativeFrame>1.55f)
-        val realTop = if(expanded) max(cutoutTop+u(27),pfTop-u(38)) else pfTop
-        val realHeight = if(expanded) min(ratioH, h-realTop-u(115)) else ph
-        val realWidth = if(expanded) min(w, (w*realHeight.toFloat()/ratioH).roundToInt()) else pw
+        val frameH=if(currentMode==Mode.DOCS) standardH else ratioH
+        val expanded=currentMode!=Mode.DOCS && (currentMode==Mode.VIDEO || ratio==Ratio.WIDE || (ratio==Ratio.NATIVE && nativeFrame>1.55f))
+        val realTop = if(currentMode==Mode.DOCS) frameTop else if(expanded) max(cutoutTop+u(27),pfTop-u(38)) else pfTop
+        val realHeight = if(expanded) min(ratioH, h-realTop-u(115)) else if(currentMode==Mode.DOCS) min(room,frameH) else ph
+        val realWidth = if(expanded) min(w, (w*realHeight.toFloat()/ratioH).roundToInt()) else if(currentMode==Mode.DOCS) min(w,(w*realHeight.toFloat()/frameH).roundToInt()) else pw
         place(preview,(w-realWidth)/2,realTop,realWidth,realHeight)
         place(transitionCover,(w-realWidth)/2,realTop,realWidth,realHeight)
         place(framing,(w-realWidth)/2,realTop,realWidth,realHeight)
+        place(horizon,(w-realWidth)/2,realTop,realWidth,realHeight)
+        centered(focusLockLabel,realTop+u(if(currentMode==Mode.PORTRAIT) 101 else 21),u(132),u(32))
         centered(hint,realTop+realHeight/2,min(w-u(30),u(350)),u(78))
         centered(info,max(cutoutTop+u(24),realTop-u(35)),u(84),u(31))
         centerAt(videoSettings,u(52),max(cutoutTop+u(25),realTop-u(35)),u(94),u(36))
@@ -348,9 +425,10 @@ class CameraActivity : ComponentActivity() {
     private fun extensionSupported(mode:Int)= (lens to mode) !in disabledExtensions &&
         runCatching { extensions?.isExtensionAvailable(baseSelector(),mode)==true }.getOrDefault(false)
     private fun bokehSupported()=extensionSupported(ExtensionMode.BOKEH)
-    private fun portraitAvailable()=bokehSupported() || (panoAvailable&&!localPortraitDidFail)
-    private fun softwarePortrait()=currentMode==Mode.PORTRAIT&&!portraitUsingNative&&!localPortraitDidFail
-    private fun extensionMode()=when(currentMode){ Mode.PORTRAIT->ExtensionMode.BOKEH.takeIf { bokehSupported() }; Mode.NIGHT->ExtensionMode.NIGHT; else->null }
+    private fun portraitAvailable()=bokehSupported() || panoAvailable
+    private fun softwarePortrait()=currentMode==Mode.PORTRAIT&&!portraitUsingNative
+    private fun useOemPortrait()=bokehSupported()&&(preferOemPortrait||!panoAvailable)
+    private fun extensionMode()=when(currentMode){ Mode.PORTRAIT->ExtensionMode.BOKEH.takeIf { useOemPortrait() }; Mode.NIGHT->ExtensionMode.NIGHT; else->null }
     private fun availableVideo()=cameraId?.let { id -> videoCache[id].orEmpty().filter { id to it !in disabledVideo } }.orEmpty()
     private fun rawSupported()=proCaps.raw && cameraId !in rawUnavailable
     private fun flashAvailable()=camera?.cameraInfo?.hasFlashUnit()==true && currentMode in listOf(Mode.PHOTO,Mode.VIDEO)
@@ -360,6 +438,7 @@ class CameraActivity : ComponentActivity() {
         if(binding || isDestroyed) return
         binding=true
         val generation=++bindingGeneration
+        unlockFocus()
         automaticExposure=null; applyingPro=false; proNeedsConfirmation=false
         val requested=currentMode
         val hadRaw=rawPair
@@ -371,7 +450,7 @@ class CameraActivity : ComponentActivity() {
         p.unbindAll()
         activeVideo=null
         framing.clear()
-        preview.setRenderEffectCompat(if(currentMode in listOf(Mode.VIDEO,Mode.PANO,Mode.PRO)) PhotoStyle.ORIGINAL else captureStore.style)
+        preview.setRenderEffectCompat(if(currentMode in listOf(Mode.VIDEO,Mode.PANO,Mode.PRO,Mode.DOCS)) PhotoStyle.ORIGINAL else captureStore.style)
         setHint(if(outgoing==null) "Starting camera…" else ""); refresh()
         try {
             if(!p.hasCamera(baseSelector())) {
@@ -385,12 +464,12 @@ class CameraActivity : ComponentActivity() {
             panoFov=CaptureCapabilities.panoramaFov(baseInfo)
             proCaps=CaptureCapabilities.pro(baseInfo)
             if(rawPair&&!rawSupported()) rawPair=false
-            if(currentMode==Mode.PRO&&!proCaps.available || currentMode==Mode.PANO&&!panoAvailable ||
+            if(currentMode==Mode.PRO&&!proCaps.available || currentMode in listOf(Mode.PANO,Mode.DOCS)&&!panoAvailable ||
                 currentMode==Mode.PORTRAIT&&!portraitAvailable() || extensionMode()?.let { !extensionSupported(it) }==true) currentMode=Mode.PHOTO
             if(requested!=currentMode) preview.setRenderEffectCompat(captureStore.style)
             val selector=extensionMode()?.let { extensions!!.getExtensionEnabledCameraSelector(base,it) } ?: base
             val rotation=preview.display?.rotation ?: Surface.ROTATION_0
-            val aspect=if(currentMode==Mode.VIDEO || ratio==Ratio.WIDE && currentMode!=Mode.PANO && currentMode!=Mode.PRO) AspectRatio.RATIO_16_9 else AspectRatio.RATIO_4_3
+            val aspect=if(currentMode==Mode.VIDEO || ratio==Ratio.WIDE && currentMode !in listOf(Mode.PANO,Mode.PRO,Mode.DOCS)) AspectRatio.RATIO_16_9 else AspectRatio.RATIO_4_3
             val preferred=AspectRatioStrategy(aspect,AspectRatioStrategy.FALLBACK_RULE_AUTO)
             fun buildPreview(): Preview {
                 val builder=Preview.Builder().setTargetRotation(rotation).setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(preferred).build())
@@ -438,7 +517,7 @@ class CameraActivity : ComponentActivity() {
                 fun chooseResolution(forceHigh:Boolean): ResolutionSelector {
                     val choice=ResolutionSelector.Builder().setAspectRatioStrategy(preferred).setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
                     if(forceHigh) choice.setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE)
-                    if(ratio==Ratio.NATIVE || currentMode in listOf(Mode.PRO,Mode.PANO)) choice.setResolutionFilter { sizes, _ -> sizes.sortedByDescending { it.width.toLong()*it.height } }
+                    if(ratio==Ratio.NATIVE || currentMode in listOf(Mode.PRO,Mode.PANO,Mode.DOCS)) choice.setResolutionFilter { sizes, _ -> sizes.sortedByDescending { it.width.toLong()*it.height } }
                     return choice.build()
                 }
                 fun buildPhoto(forceHigh:Boolean) = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
@@ -497,7 +576,7 @@ class CameraActivity : ComponentActivity() {
     }
     private fun updateCaptureOrientation() {
         photo?.targetRotation=if(currentMode==Mode.PANO) Surface.ROTATION_0 else physicalRotation
-        if(currentMode==Mode.PANO || currentMode==Mode.PRO) return
+        if(currentMode in listOf(Mode.PANO,Mode.PRO,Mode.DOCS)) return
         ratio.value?.let { r ->
             val sideways=physicalRotation==Surface.ROTATION_90||physicalRotation==Surface.ROTATION_270
             photo?.setCropAspectRatio(if(sideways) Rational(r.denominator,r.numerator) else r)
@@ -510,7 +589,7 @@ class CameraActivity : ComponentActivity() {
         refresh()
     }
     private fun flipCamera() {
-        if(taking||ticks>0||recording!=null||stopping||binding||pano!=null||!alternateAvailable()) return
+        if(taking||ticks>0||recording!=null||stopping||binding||pano!=null||docPages.isNotEmpty()||!alternateAvailable()) return
         pro=ProSettings(); manualReference=null; rawPair=false
         lens=if(lens==CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
         bindCamera()
@@ -519,19 +598,19 @@ class CameraActivity : ComponentActivity() {
         add(Mode.VIDEO); add(Mode.PHOTO)
         if (portraitAvailable()) add(Mode.PORTRAIT)
         if (extensionSupported(ExtensionMode.NIGHT)) add(Mode.NIGHT)
-        if (panoAvailable) add(Mode.PANO)
+        if (panoAvailable) { add(Mode.PANO); add(Mode.DOCS) }
         if (currentMode==Mode.PRO) add(Mode.PRO)
     }
     private fun switchTo(m:Mode) {
-        if(taking||ticks>0||recording!=null||stopping||binding||pano!=null||m==currentMode) return
+        if(taking||ticks>0||recording!=null||stopping||binding||pano!=null||docPages.isNotEmpty()||m==currentMode) return
         if(m==Mode.PRO && !proCaps.available) return
         if(m!=Mode.PRO && m !in modes()) return
         // Photo and the software portrait use the very same preview and full-resolution capture.
-        val sameCamera=camera!=null && photo!=null && !bokehSupported() &&
+        val sameCamera=camera!=null && photo!=null && !useOemPortrait() && !portraitUsingNative &&
             setOf(m,currentMode)==setOf(Mode.PHOTO,Mode.PORTRAIT)
         if(!sameCamera) showPreviewCover()
         if(currentMode==Mode.PRO){ pro=ProSettings(); manualReference=null; rawPair=false }
-        currentMode=m; showControls(false)
+        unlockFocus(); currentMode=m; showControls(false)
         if(!sameCamera) bindCamera()
         arrange(true); refresh()
     }
@@ -598,12 +677,70 @@ class CameraActivity : ComponentActivity() {
         val cam=camera?:return
         if(currentMode==Mode.PANO||currentMode==Mode.PRO) return
         val point=preview.meteringPointFactory.createPoint(x,y)
+        unlockFocus(cancelMetering=false)
+        val wantsLock=hold && currentMode in listOf(Mode.PHOTO,Mode.PORTRAIT) && supportsExposureLock(cam)
         val action=FocusMeteringAction.Builder(point,FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE).apply {
-            if(hold) disableAutoCancel() else setAutoCancelDuration(4,TimeUnit.SECONDS)
+            if(wantsLock) disableAutoCancel() else setAutoCancelDuration(4,TimeUnit.SECONDS)
         }.build()
-        if(cam.cameraInfo.isFocusMeteringSupported(action)) {
-            framing.focus(x,y,hold,cam.cameraInfo.exposureState.isExposureCompensationSupported); cam.cameraControl.startFocusAndMetering(action)
+        if(!cam.cameraInfo.isFocusMeteringSupported(action)) {
+            if(hold) msg("Focus and exposure lock aren't available on this camera")
+            return
         }
+        framing.focus(x,y,false,cam.cameraInfo.exposureState.isExposureCompensationSupported)
+        val metering=cam.cameraControl.startFocusAndMetering(action)
+        if(!hold) return
+        if(!wantsLock) { msg("Focus and exposure lock aren't available in this mode or on this camera"); return }
+        val token=holdGeneration
+        metering.addListener({
+            if(token!=holdGeneration||cam!==camera||isDestroyed) return@addListener
+            val lockedFocus=runCatching { metering.get().isFocusSuccessful }.getOrDefault(false)
+            if(!lockedFocus) {
+                cam.cameraControl.cancelFocusAndMetering()
+                msg("Couldn't lock focus. Try a well-lit subject with detail.")
+            } else {
+                val setting=Camera2CameraControl.from(cam.cameraControl).addCaptureRequestOptions(
+                    CaptureRequestOptions.Builder().setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK,true).build())
+                exposureLocked=true // A tap must queue the unlock even if the camera hasn't acknowledged the lock yet.
+                setting.addListener({
+                    if(token==holdGeneration&&cam===camera&&!isDestroyed) {
+                        if(runCatching { setting.get(); true }.getOrDefault(false)) {
+                            confirmedLock=true
+                            framing.focus(x,y,true,cam.cameraInfo.exposureState.isExposureCompensationSupported)
+                            focusLockLabel.visibility=if(!opened&&review==null) View.VISIBLE else View.GONE
+                        } else { unlockFocus(); msg("This camera couldn't lock exposure") }
+                    }
+                },main)
+            }
+        },main)
+    }
+    private fun supportsExposureLock(cam:Camera)=runCatching {
+        val info=Camera2CameraInfo.from(cam.cameraInfo)
+        info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE)==true &&
+            Camera2CameraInfo.extractCameraCharacteristics(cam.cameraInfo).availableCaptureRequestKeys.contains(CaptureRequest.CONTROL_AE_LOCK)
+    }.getOrDefault(false)
+    private fun unlockFocus(cancelMetering:Boolean=true) {
+        holdGeneration++
+        val wasLocked=exposureLocked
+        exposureLocked=false; confirmedLock=false
+        if(::focusLockLabel.isInitialized) focusLockLabel.visibility=View.GONE
+        if(wasLocked) {
+            camera?.let { cam ->
+                runCatching { Camera2CameraControl.from(cam.cameraControl).addCaptureRequestOptions(
+                    CaptureRequestOptions.Builder().setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK,false).build()) }
+                if(cancelMetering) cam.cameraControl.cancelFocusAndMetering()
+            }
+            if(::framing.isInitialized) framing.clear()
+        }
+    }
+    private fun updateHorizon() {
+        if(::horizon.isInitialized) horizon.watch(sensorsActive&&levelEnabled&&!opened&&review==null&&docReview==null&&currentMode !in listOf(Mode.PANO,Mode.DOCS))
+    }
+    private fun toggleLevel() {
+        if(!horizon.supported) { msg("No motion sensor available for the level"); return }
+        levelEnabled=!levelEnabled
+        getPreferences(0).edit().putBoolean("horizonLevel",levelEnabled).apply()
+        updateHorizon(); if(opened) fillSheet()
+        msg(if(levelEnabled) "Horizon level on" else "Horizon level off")
     }
     private fun zoom(value:Float) {
         if(currentMode==Mode.PANO) return
@@ -614,7 +751,7 @@ class CameraActivity : ComponentActivity() {
     private fun updateZoom() {
         zoomRow.removeAllViews()
         val state=camera?.cameraInfo?.zoomState?.value
-        if(state==null||currentMode==Mode.PANO){ zoomRow.visibility=View.INVISIBLE; return }
+        if(state==null||currentMode in listOf(Mode.PANO,Mode.DOCS)){ zoomRow.visibility=View.INVISIBLE; return }
         zoomRow.visibility=if(opened) View.INVISIBLE else View.VISIBLE
         val one=1f.coerceIn(state.minZoomRatio,state.maxZoomRatio)
         val presets=listOf(state.minZoomRatio.takeIf { it<.94f },one,2f.takeIf { state.maxZoomRatio>=it },5f.takeIf { state.maxZoomRatio>=it })
@@ -637,18 +774,21 @@ class CameraActivity : ComponentActivity() {
         val active=recording!=null
         val busy=taking||stopping||ticks>0||binding||applyingPro
         val canCapture=if(currentMode==Mode.VIDEO) video!=null else photo!=null
-        shutter.isEnabled=(canCapture&&!busy)||active||ticks>0
+        val docs=currentMode==Mode.DOCS
+        val docStack=docs&&docPages.isNotEmpty()
+        shutter.isEnabled=(canCapture&&!busy&&(!docs||docPages.size<DocumentScan.PAGE_LIMIT))||active||ticks>0
         shutter.video=currentMode==Mode.VIDEO; shutter.recording=active
         shutter.contentDescription=when {
             active -> "Stop recording"; ticks>0 -> "Cancel timer"; currentMode==Mode.VIDEO -> "Record video"
             currentMode==Mode.PANO && pano==null -> "Start panorama"
             currentMode==Mode.PANO -> "Add panorama frame"
+            docs -> "Capture document page"
             else -> "Take photo"
         }
-        flip.isEnabled=!busy&&!active&&pano==null&&alternateAvailable()
-        gallery.isEnabled=!busy&&!active&&pano==null; gallery.alpha=if(active||pano!=null) .45f else 1f
-        controls.isEnabled=!busy&&!active&&pano==null
-        exposure.isEnabled=camera?.cameraInfo?.exposureState?.isExposureCompensationSupported==true&&!active&&!busy && currentMode !in listOf(Mode.PANO,Mode.PRO)
+        flip.isEnabled=!busy&&!active&&!docStack&&pano==null&&alternateAvailable()
+        gallery.isEnabled=!busy&&!active&&pano==null&&!docs; gallery.alpha=if(active||pano!=null) .45f else 1f
+        controls.isEnabled=!busy&&!active&&pano==null&&!docStack
+        exposure.isEnabled=camera?.cameraInfo?.exposureState?.isExposureCompensationSupported==true&&!active&&!busy && currentMode !in listOf(Mode.PANO,Mode.PRO,Mode.DOCS)
         quickFlash.isEnabled=flashAvailable()&&!active&&!busy
         val torch=camera?.cameraInfo?.torchState?.value==TorchState.ON
         quickFlash.crossed=if(currentMode==Mode.VIDEO) !torch else flash==ImageCapture.FLASH_MODE_OFF
@@ -656,22 +796,35 @@ class CameraActivity : ComponentActivity() {
         quickFlash.contentDescription=if(currentMode==Mode.VIDEO) "Torch ${if(torch) "On" else "Off"}" else "Flash ${flashLabel()}"
         val settings=getPreferences(0)
         quickFlash.visibility=if(active||currentMode !in listOf(Mode.PHOTO,Mode.VIDEO)||!settings.getBoolean("quickFlash",true)) View.INVISIBLE else View.VISIBLE
-        quickGrid.visibility=if(active||currentMode==Mode.PANO||!settings.getBoolean("quickGrid",true)) View.INVISIBLE else View.VISIBLE
+        quickGrid.visibility=if(active||currentMode in listOf(Mode.PANO,Mode.DOCS)||!settings.getBoolean("quickGrid",true)) View.INVISIBLE else View.VISIBLE
         val modeVisibility=if(opened) View.INVISIBLE else View.VISIBLE
         for(item in listOf(shutter,flip,controls,exposure,gallery,bar)) item.visibility=modeVisibility
         if(currentMode==Mode.PRO||currentMode==Mode.PANO) exposure.visibility=View.INVISIBLE
-        if(pano!=null) controls.visibility=View.INVISIBLE
-        panoGuide.visibility=if((currentMode==Mode.PANO||softwarePortrait())&&!opened&&canCapture&&!binding) View.VISIBLE else View.GONE
+        if(pano!=null||docStack) controls.visibility=View.INVISIBLE
+        if(docs) { gallery.visibility=View.INVISIBLE; exposure.visibility=View.INVISIBLE; if(docStack) flip.visibility=View.INVISIBLE }
+        panoGuide.visibility=if((currentMode==Mode.PANO||currentMode==Mode.PORTRAIT||docs)&&!opened&&canCapture&&!binding) View.VISIBLE else View.GONE
+        panoGuide.isClickable=currentMode==Mode.PORTRAIT&&panoAvailable&&bokehSupported()&&!busy
+        panoGuide.isFocusable=panoGuide.isClickable
         panoGuide.text=when {
-            softwarePortrait()&&taking -> "Processing portrait…"
-            softwarePortrait() -> "Portrait for people • Blur added after capture"
+            docs && docWriting -> "Preparing your PDF…"
+            docs && taking -> "Opening page…"
+            docs && docPages.isEmpty() -> "Documents • Photograph the whole page"
+            docs && docPages.size>=DocumentScan.PAGE_LIMIT -> "${docPages.size} pages • Export PDF to finish"
+            docs -> "${docPages.size} ${if(docPages.size==1) "page" else "pages"} • Add another or export PDF"
+            softwarePortrait()&&taking -> "Preparing portrait…"
+            softwarePortrait()&&panoGuide.isClickable -> "Adjustable blur for people • Tap for phone effect"
+            softwarePortrait() -> "Adjustable blur for people • After capture"
+            currentMode==Mode.PORTRAIT -> if(panoGuide.isClickable) "Phone effect (fixed) • Tap for adjustable blur" else "Phone effect • Fixed blur"
             taking && pano!=null -> "Aligning panorama…"
             panoCount==0 -> "Start panorama • Hold the phone upright"
             panoCount>=Panorama.LIMIT -> "$panoCount frames • Finish to save"
             else -> "$panoCount ${if(panoCount==1) "frame" else "frames"} • Turn slowly in one direction. Keep about half of the last view."
         }
-        panoDone.visibility=if(pano!=null&&panoCount>=2) View.VISIBLE else View.GONE
-        panoDone.isEnabled=!taking; panoCancel.visibility=if(pano!=null) View.VISIBLE else View.GONE
+        panoDone.visibility=if(pano!=null&&panoCount>=2||docStack) View.VISIBLE else View.GONE
+        panoDone.text=if(docs) "Export PDF" else "Finish"
+        panoDone.isEnabled=!taking; panoCancel.visibility=if(pano!=null||docStack) View.VISIBLE else View.GONE
+        panoCancel.isEnabled=!docWriting
+        focusLockLabel.visibility=if(confirmedLock&&!opened&&review==null&&docReview==null) View.VISIBLE else View.GONE
         val choices=if(currentMode==Mode.VIDEO) availableVideo() else emptyList()
         videoSettings.visibility=if(choices.isNotEmpty()&&!active&&!opened) View.VISIBLE else View.GONE
         videoSettings.isEnabled=!busy
@@ -682,9 +835,9 @@ class CameraActivity : ComponentActivity() {
         info.visibility=if(active||ticks>0) View.VISIBLE else View.INVISIBLE
         if(ticks>0) info.text=ticks.toString()
         val listed=if(currentMode==Mode.PRO) listOf(Mode.PHOTO,Mode.PRO) else modes()
-        bar.sync(listed.map { it.label },currentMode.label,!active&&!busy&&pano==null&&!opened)
+        bar.sync(listed.map { it.label },currentMode.label,!active&&!busy&&pano==null&&!opened&&!docStack)
         bar.alpha=if(active) .54f else 1f
-        updateZoom()
+        updateZoom(); updateHorizon()
     }
     private fun flashLabel()=when (flash){ImageCapture.FLASH_MODE_ON->"On";ImageCapture.FLASH_MODE_OFF->"Off";else->"Auto"}
     private fun toggleFlash() {
@@ -700,7 +853,7 @@ class CameraActivity : ComponentActivity() {
         }
     }
     private fun showControls(open:Boolean) {
-        if(open&&(ticks>0||taking||recording!=null||stopping||pano!=null||binding)) return
+        if(open&&(ticks>0||taking||recording!=null||stopping||pano!=null||docPages.isNotEmpty()||binding)) return
         opened=open; glass.visibility=if(open) View.VISIBLE else View.GONE; sheet.visibility=glass.visibility; editShortcuts.visibility=glass.visibility
         if(open) fillSheet()
         refresh()
@@ -728,6 +881,10 @@ class CameraActivity : ComponentActivity() {
                 add(Control("AUTO","flash","Reset") { applyPro(ProSettings()); fillSheet() })
                 add(Control("PHOTO","close","Exit Pro") { switchTo(Mode.PHOTO) })
             }
+            Mode.DOCS -> listOf(
+                Control("HELP","photo","Scan to PDF") { msg("Photograph a page, then drag its four corners. Add more pages or export a PDF.") },
+                Control("PHOTO","close","Exit Documents") { switchTo(Mode.PHOTO) }
+            )
             Mode.PANO -> listOf(
                 Control("HELP","ratio","Sweep horizontally") { msg("Hold upright. Take overlapping shots, then tap Finish.") },
                 Control("PHOTO","close","Exit panorama") { switchTo(Mode.PHOTO) }
@@ -748,7 +905,7 @@ class CameraActivity : ComponentActivity() {
                 }
             )
         }
-        list.chunked(3).forEach { values ->
+        (list+if(horizon.supported && currentMode !in listOf(Mode.PANO,Mode.DOCS)) listOf(Control("LEVEL","ratio",if(levelEnabled) "On" else "Off",::toggleLevel)) else emptyList()).chunked(3).forEach { values ->
             val row=LinearLayout(this).apply{gravity=Gravity.CENTER;orientation=LinearLayout.HORIZONTAL}
             sheet.addView(row,LinearLayout.LayoutParams(-1,0,1f))
             values.forEach { item ->
@@ -774,7 +931,7 @@ class CameraActivity : ComponentActivity() {
     }
     private fun modeDialog() {
         val list=modes()
-        pick("Camera mode",list.map { if(it==Mode.PANO) "Panorama" else it.label.lowercase().replaceFirstChar { c -> c.uppercase() } }.toTypedArray(),list.indexOf(currentMode)) { switchTo(list[it]) }
+        pick("Camera mode",list.map { when(it) { Mode.PANO -> "Panorama"; Mode.DOCS -> "Documents"; else -> it.label.lowercase().replaceFirstChar { c -> c.uppercase() } } }.toTypedArray(),list.indexOf(currentMode)) { switchTo(list[it]) }
     }
     private fun applyPro(next:ProSettings) {
         val cam=camera ?: return
@@ -896,6 +1053,7 @@ class CameraActivity : ComponentActivity() {
         if(currentMode==Mode.PRO&&proNeedsConfirmation){ msg("Reset the manual settings before capturing"); return }
         if(recording!=null){stopRecording();return}
         if(opened) showControls(false)
+        if(currentMode==Mode.DOCS){ captureDocumentPage(); return }
         if(Build.VERSION.SDK_INT<=28 && !allowed(Manifest.permission.WRITE_EXTERNAL_STORAGE) && !getPreferences(0).getBoolean("asked_storage",false)) {
             getPreferences(0).edit().putBoolean("asked_storage",true).apply()
             storagePerm.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -919,7 +1077,7 @@ class CameraActivity : ComponentActivity() {
         val capture=photo?:return
         if(taking||isDestroyed) return
         if(currentMode==Mode.PRO && rawPair) { takeRawPair(capture); return }
-        val temp=runCatching{File.createTempFile("capture_",".jpg",cacheDir)}.getOrElse{msg("Can't create photo file");return}
+        val temp=runCatching{File.createTempFile(if(softwarePortrait()) "portrait_review_" else "capture_",".jpg",cacheDir)}.getOrElse{msg("Can't create photo file");return}
         taking=true; refresh()
         val style=if(currentMode==Mode.PRO) PhotoStyle.ORIGINAL else captureStore.style
         val peoplePortrait=softwarePortrait()
@@ -929,7 +1087,8 @@ class CameraActivity : ComponentActivity() {
             override fun onImageSaved(result:ImageCapture.OutputFileResults) {
                 val veil=View(this@CameraActivity).apply { setBackgroundColor(0xBB080808.toInt()) }
                 if(!isDestroyed) { root.addView(veil,FrameLayout.LayoutParams(-1,-1)); veil.animate().alpha(0f).setDuration(155).withEndAction {root.removeView(veil)}.start() }
-                store(temp,false,style,peoplePortrait=peoplePortrait)
+                if(isDestroyed) { temp.delete(); return }
+                if(peoplePortrait) openPortraitReview(temp,style) else store(temp,false,style)
             }
             override fun onError(e:ImageCaptureException) { temp.delete(); taking=false; refresh(); Log.e("icam","Photo capture failed",e); msg("Photo couldn't be captured") }
         })
@@ -982,6 +1141,130 @@ class CameraActivity : ComponentActivity() {
         } catch(e:Exception) {
             ui.removeCallbacks(timeout); jpg.delete(); dng.delete(); finished=true; taking=false
             Log.e("icam","Unable to start RAW capture",e); revokeRaw(); bindCamera()
+        }
+    }
+    private fun captureDocumentPage() {
+        val capture=photo ?: return
+        if(taking||docPages.size>=DocumentScan.PAGE_LIMIT) return
+        val raw=runCatching { File.createTempFile("scan_input_",".jpg",cacheDir) }.getOrElse { msg("Can't create scan file"); return }
+        taking=true; refresh()
+        val out=ImageCapture.OutputFileOptions.Builder(raw).build()
+        try {
+            capture.takePicture(out,main,object:ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(result:ImageCapture.OutputFileResults) {
+                    if(isDestroyed) { raw.delete(); return }
+                    openDocReview(raw)
+                }
+                override fun onError(e:ImageCaptureException) {
+                    raw.delete(); taking=false
+                    if(!isDestroyed) { refresh(); msg("Couldn't photograph the page") }
+                    Log.w("icam","Document frame capture failed",e)
+                }
+            })
+        } catch(e:Exception) { raw.delete(); taking=false; refresh(); msg("Couldn't photograph the page") }
+    }
+    private fun openDocReview(source:File) {
+        val view=DocumentReview(this,::addDocPage,::closeDocReview)
+        val session=DocSession(view); docReview=session
+        hideCameraFromAccessibility()
+        view.setSafePadding(cutoutTop,cutoutBottom)
+        root.addView(view,FrameLayout.LayoutParams(-1,-1)); view.requestFocus()
+        io.execute {
+            val opened=runCatching { DocumentScan.load(source) }
+            source.delete()
+            runOnUiThread {
+                if(isDestroyed||docReview!==session) { opened.getOrNull()?.recycle(); return@runOnUiThread }
+                opened.onSuccess { session.bitmap=it; view.showPage(it) }.onFailure {
+                    Log.w("icam","Couldn't open document frame",it)
+                    view.update("Couldn't open this page. Retake the photo.",false)
+                }
+            }
+        }
+    }
+    private fun closeDocReview() {
+        val session=docReview ?: return
+        if(session.adding) return
+        docReview=null; root.removeView(session.view); restoreCameraAccessibility()
+        taking=false; refresh()
+    }
+    private fun addDocPage(corners:FloatArray) {
+        val session=docReview ?: return
+        val bitmap=session.bitmap ?: return
+        if(session.adding||!DocumentScan.valid(corners)) return
+        session.adding=true; session.view.update("Straightening page…",false,true)
+        io.execute {
+            var temp:File?=null
+            val page=runCatching {
+                File.createTempFile("scan_page_",".jpg",cacheDir).also { temp=it; DocumentScan.straighten(bitmap,corners,it) }
+            }
+            if(page.isFailure) temp?.delete()
+            runOnUiThread {
+                if(isDestroyed||docReview!==session) { page.getOrNull()?.delete(); return@runOnUiThread }
+                session.adding=false
+                page.onSuccess {
+                    docPages.add(it); closeDocReview()
+                    msg(if(docPages.size==1) "Page added" else "Page ${docPages.size} added")
+                }.onFailure {
+                    Log.w("icam","Couldn't straighten page",it)
+                    session.view.update("Couldn't straighten this page. Adjust the corners or retake the photo.",true)
+                }
+            }
+        }
+    }
+    private fun confirmDiscardDocuments() {
+        if(docPages.isEmpty()||docWriting||taking) return
+        android.app.AlertDialog.Builder(this).setTitle("Discard this scan?")
+            .setMessage("The pages in this scan haven't been saved as a PDF.")
+            .setNegativeButton("Keep scanning",null)
+            .setPositiveButton("Discard") { _,_ -> clearDocumentPages(); refresh() }.show()
+    }
+    private fun clearDocumentPages() {
+        val old=docPages.toList(); docPages.clear(); io.execute { old.forEach { it.delete() } }
+    }
+    private fun exportDocuments() {
+        if(docPages.isEmpty()||taking||docWriting) return
+        val pages=docPages.toList()
+        taking=true; docWriting=true; refresh()
+        io.execute {
+            var made:File?=null
+            val result=runCatching {
+                File.createTempFile("scan_pdf_",".pdf",cacheDir).also { made=it; DocumentScan.export(pages,it) }
+            }
+            if(result.isFailure) made?.delete()
+            runOnUiThread {
+                if(isDestroyed) { result.getOrNull()?.delete(); return@runOnUiThread }
+                result.onSuccess { out ->
+                    stagedPdf=out
+                    val name="icam-scan-"+SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(Date())+".pdf"
+                    runCatching { pdfTarget.launch(name) }.onFailure { writeDocumentTarget(null); msg("No PDF file picker is available") }
+                }.onFailure {
+                    taking=false; docWriting=false; refresh()
+                    Log.w("icam","Couldn't export PDF",it); msg("Couldn't prepare the PDF. Your pages are still here.")
+                }
+            }
+        }
+    }
+    private fun writeDocumentTarget(uri:Uri?) {
+        val ready=stagedPdf ?: return
+        stagedPdf=null
+        if(uri==null) {
+            io.execute { ready.delete() }
+            taking=false; docWriting=false; refresh(); return
+        }
+        io.execute {
+            val result=runCatching {
+                val stream=contentResolver.openOutputStream(uri,"w") ?: throw IOException("No PDF output stream")
+                stream.use { out -> ready.inputStream().use { it.copyTo(out) } }
+            }
+            ready.delete()
+            runOnUiThread {
+                if(isDestroyed) return@runOnUiThread
+                taking=false; docWriting=false
+                result.onSuccess { clearDocumentPages(); msg("Document PDF saved") }.onFailure {
+                    Log.w("icam","Couldn't write chosen PDF file",it); msg("Couldn't save PDF there. Your pages are still here.")
+                }
+                refresh()
+            }
         }
     }
     private fun capturePanoramaFrame() {
@@ -1081,39 +1364,125 @@ class CameraActivity : ComponentActivity() {
         if(stopping) return
         stopping=true; info.text="Saving"; r.stop(); refresh()
     }
-    private fun store(file:File,isVideo:Boolean,style:PhotoStyle,preset:VideoChoice?=null,forCamera:String?=null,peoplePortrait:Boolean=false) {
+    private fun hideCameraFromAccessibility() {
+        sceneryAccessibility=ArrayList((0 until root.childCount).map { root.getChildAt(it).let { v -> v to v.importantForAccessibility } })
+        sceneryAccessibility.forEach { (view,_) -> view.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
+    }
+    private fun restoreCameraAccessibility() {
+        sceneryAccessibility.forEach { (view,value) -> view.importantForAccessibility=value }
+        sceneryAccessibility.clear()
+    }
+    private fun openPortraitReview(file:File,style:PhotoStyle) {
+        val view=PortraitReview(this,portraitStrength,::onPortraitStrength,::savePortrait,::closePortraitReview)
+        val session=ReviewSession(file,style,portraitStrength,view)
+        review=session
+        focusLockLabel.visibility=View.GONE; updateHorizon()
+        hideCameraFromAccessibility()
+        view.setSafePadding(cutoutTop,cutoutBottom); view.showStyle(style)
+        root.addView(view,FrameLayout.LayoutParams(-1,-1)); view.requestFocus()
+        io.execute {
+            val result=runCatching { portraitRenderer.prepare(file) }
+            runOnUiThread {
+                if(isDestroyed||review!==session) return@runOnUiThread
+                result.onSuccess { draft ->
+                    session.draft=draft
+                    if(!draft.adjustable) { session.strength=0; view.select(0) }
+                    session.note=draft.note ?: "Move the slider to compare the background."
+                    view.update(session.note,draft.adjustable,false)
+                    queuePortraitPreview(session)
+                }.onFailure {
+                    Log.w("icam","Portrait preview failed",it)
+                    session.strength=0; view.select(0)
+                    view.update("Preview unavailable. You can retake or save without blur.",false,true)
+                }
+            }
+        }
+    }
+    private fun onPortraitStrength(strength:Int) {
+        val session=review ?: return
+        if(session.saving||session.draft?.adjustable!=true) return
+        session.strength=strength.coerceIn(0,100)
+        session.view.update(session.note,true,false)
+        queuePortraitPreview(session)
+    }
+    private fun queuePortraitPreview(session:ReviewSession) {
+        val draft=session.draft ?: return
+        if(session.pending||session.saving) return
+        session.pending=true
+        val strength=session.strength
+        io.execute {
+            val frame=runCatching { portraitRenderer.preview(draft,strength) }
+            runOnUiThread {
+                session.pending=false
+                if(review!==session||isDestroyed) return@runOnUiThread
+                if(session.strength!=strength) { queuePortraitPreview(session); return@runOnUiThread }
+                frame.onSuccess {
+                    session.view.showBitmap(it)
+                    session.view.update(session.note,draft.adjustable,true)
+                }.onFailure {
+                    Log.w("icam","Portrait preview failed",it)
+                    if(strength!=0) {
+                        session.strength=0; session.view.select(0)
+                        session.note="Preview couldn't apply that amount. Try a lower strength or save without blur."
+                        queuePortraitPreview(session)
+                    } else session.view.update("Preview unavailable. You can retake or save without blur.",false,true)
+                }
+            }
+        }
+    }
+    private fun closePortraitReview() {
+        val session=review ?: return
+        if(session.saving) return
+        review=null; root.removeView(session.view); restoreCameraAccessibility()
+        io.execute { session.source.delete() }
+        taking=false; refresh()
+    }
+    private fun savePortrait() {
+        val session=review ?: return
+        if(session.saving||session.pending) return
+        session.saving=true; session.view.working()
+        val strength=session.strength
+        io.execute {
+            var processed:File?=null
+            val result=runCatching {
+                val selected=if(strength==0) session.source else {
+                    File.createTempFile("portrait_",".jpg",cacheDir).also {
+                        processed=it; portraitRenderer.render(checkNotNull(session.draft),session.source,it,strength)
+                    }
+                }
+                captureStore.save(selected,false,session.style)
+            }
+            processed?.delete()
+            if(result.isSuccess||isDestroyed) session.source.delete()
+            runOnUiThread {
+                if(isDestroyed||review!==session) return@runOnUiThread
+                session.saving=false
+                result.onSuccess {
+                    if(session.draft?.adjustable==true) {
+                        portraitStrength=strength; getPreferences(0).edit().putInt("portraitStrength",strength).apply()
+                    }
+                    closePortraitReview(); updateThumbnail()
+                    msg(if(it.plainFallback) "Portrait saved without the selected color style." else if(it.publicFile) "Portrait saved" else "Portrait saved in Recent captures")
+                }.onFailure {
+                    Log.w("icam","Could not save portrait",it)
+                    session.view.update(if(strength==0) "Photo couldn't be saved. Check storage and try again." else
+                        "Couldn't save with blur. Try again, lower the strength, or choose Off.",session.draft?.adjustable==true,true)
+                }
+            }
+        }
+    }
+    private fun store(file:File,isVideo:Boolean,style:PhotoStyle,preset:VideoChoice?=null,forCamera:String?=null) {
         io.execute {
             val mismatch=if(preset==null) null else videoMismatch(file,preset)
-            var processed:File?=null
-            var portraitNote:String?=null
-            var portraitInitFailed=false
-            val selected=if(!peoplePortrait) file else runCatching {
-                val alternative=File.createTempFile("portrait_",".jpg",cacheDir).also { processed=it }
-                when(portraitRenderer.render(file,alternative)) {
-                    LocalPortrait.Outcome.APPLIED -> alternative
-                    LocalPortrait.Outcome.NO_PERSON -> { portraitNote="No person detected. Original photo saved."; file }
-                    LocalPortrait.Outcome.NO_BACKGROUND -> { portraitNote="Leave some background in the frame. Original photo saved."; file }
-                    LocalPortrait.Outcome.MEMORY -> { portraitNote="Not enough memory to blur at full resolution. Original photo saved."; file }
-                }
-            }.getOrElse {
-                Log.w("icam","On-device portrait couldn't be processed",it)
-                portraitInitFailed=it is LinkageError || it is IllegalStateException
-                portraitNote="Portrait couldn't be processed. Original photo saved."; file
-            }
-            val result=runCatching { captureStore.save(selected,isVideo,style) }
-            processed?.delete(); file.delete()
+            val result=runCatching { captureStore.save(file,isVideo,style) }
+            file.delete()
             runOnUiThread {
                 if(!isVideo) taking=false
                 if(isDestroyed) return@runOnUiThread
-                if(portraitInitFailed) {
-                    localPortraitDidFail=true
-                    if(currentMode==Mode.PORTRAIT&&!portraitUsingNative) currentMode=Mode.PHOTO
-                }
                 info.setTextColor(WHITE); refresh(); updateThumbnail()
                 result.onFailure { Log.e("icam","Saving failed",it); msg("Capture couldn't be saved") }
                 result.onSuccess {
-                    if(portraitNote!=null) msg(portraitNote!!)
-                    else if(it.plainFallback) msg("Saved original. Not enough memory to apply the style at full resolution.")
+                    if(it.plainFallback) msg("Saved original. Not enough memory to apply the style at full resolution.")
                     else if(!it.publicFile) msg("Saved in Recent captures")
                     if(mismatch!=null && forCamera!=null && preset!=null) {
                         disabledVideo.add(forCamera to preset); videoSelection.remove(forCamera)
