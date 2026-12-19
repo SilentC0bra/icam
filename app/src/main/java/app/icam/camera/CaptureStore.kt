@@ -40,7 +40,7 @@ internal fun PreviewView.setRenderEffectCompat(style: PhotoStyle) {
     if (Build.VERSION.SDK_INT >= 31) setRenderEffect(style.filter()?.let { RenderEffect.createColorFilterEffect(it) })
 }
 
-internal data class CaptureItem(val uri:Uri, val video:Boolean, val publicFile:Boolean, val name:String, val plainFallback:Boolean = false)
+internal data class CaptureItem(val uri:Uri, val video:Boolean, val publicFile:Boolean, val name:String, val plainFallback:Boolean = false, val raw:Uri? = null)
 internal class CaptureStore(private val context:Context) {
     private val prefs=context.getSharedPreferences("captures",0)
     private val resolver=context.contentResolver
@@ -50,15 +50,80 @@ internal class CaptureStore(private val context:Context) {
     fun items(): List<CaptureItem> = runCatching {
         val a=JSONArray(prefs.getString("items","[]"))
         (0 until a.length()).mapNotNull { index ->
-            a.optJSONObject(index)?.let { CaptureItem(Uri.parse(it.getString("uri")),it.getBoolean("video"),it.getBoolean("public"),it.getString("name")) }
+            a.optJSONObject(index)?.let { CaptureItem(Uri.parse(it.getString("uri")),it.getBoolean("video"),it.getBoolean("public"),it.getString("name"),raw=it.optString("raw").takeIf(String::isNotBlank)?.let(Uri::parse)) }
         }
     }.getOrDefault(emptyList())
-    @Synchronized private fun add(item:CaptureItem){
+    @Synchronized private fun add(item:CaptureItem) = writeItems((listOf(item)+items()).take(100))
+    private fun writeItems(list:List<CaptureItem>){
         val a=JSONArray()
-        (listOf(item)+items()).take(100).forEach {
-            a.put(JSONObject().put("uri",it.uri.toString()).put("video",it.video).put("public",it.publicFile).put("name",it.name))
+        list.forEach {
+            a.put(JSONObject().put("uri",it.uri.toString()).put("video",it.video).put("public",it.publicFile)
+                .put("name",it.name).put("raw",it.raw?.toString()))
         }
         prefs.edit().putString("items",a.toString()).apply()
+    }
+
+    /** The gallery never requests access to the entire photo library. Delete only an indexed icam photo. */
+    @Synchronized fun deletePhoto(candidate:CaptureItem) {
+        val before=items()
+        val confirmed=before.singleOrNull { it.uri==candidate.uri && it.name==candidate.name && it.raw==candidate.raw && !it.video }
+            ?: throw IOException("This photo is no longer in Recent captures")
+        if(!confirmed.name.matches(Regex("IMG_[0-9]{8}_[0-9]{6}_[0-9]{3}\\.jpg"))) throw IOException("Not an icam photo")
+        // Validate both locations before deleting. A RAW companion is part of this one capture.
+        checkedPhotoUri(confirmed.uri,confirmed.name,confirmed.publicFile)
+        val rawName=confirmed.name.removeSuffix(".jpg")+".dng"
+        confirmed.raw?.let { checkedPhotoUri(it,rawName,confirmed.publicFile) }
+        confirmed.raw?.let { removePhoto(it,rawName,confirmed.publicFile) }
+        try {
+            removePhoto(confirmed.uri,confirmed.name,confirmed.publicFile)
+        } catch(e:Exception) {
+            if(confirmed.raw!=null) writeItems(before.map { if(it.uri==confirmed.uri) it.copy(raw=null) else it })
+            throw e
+        }
+        writeItems(before.filterNot { it.uri==confirmed.uri })
+    }
+    private fun checkedPhotoUri(uri:Uri,name:String,publicFile:Boolean){
+        val p=uri.pathSegments
+        val media=Build.VERSION.SDK_INT>=29 && publicFile && uri.authority==MediaStore.AUTHORITY &&
+            p.size==4 && p[0]==MediaStore.VOLUME_EXTERNAL_PRIMARY && p[1]=="images" && p[2]=="media" && p[3].toLongOrNull()!=null
+        val app=uri.authority==context.packageName+".media" && p==listOf(if(publicFile) "legacy_photos" else "captures",name)
+        if(uri.scheme!="content" || (!media&&!app)) throw IOException("Not an icam storage location")
+        if(media) {
+            val columns=arrayOf(MediaStore.MediaColumns.DISPLAY_NAME,MediaStore.MediaColumns.RELATIVE_PATH,MediaStore.MediaColumns.OWNER_PACKAGE_NAME)
+            val matches=resolver.query(uri,columns,null,null,null)?.use {
+                it.moveToFirst() && it.getString(0)==name && it.getString(1)?.trimEnd('/')=="DCIM/icam" && it.getString(2)==context.packageName
+            } ?: false
+            if(!matches) throw IOException("Not the original icam photo")
+        }
+    }
+    @Suppress("DEPRECATION")
+    private fun removePhoto(uri:Uri,name:String,publicFile:Boolean){
+        if(resolver.delete(uri,null,null)!=1) throw IOException("Photo couldn't be removed")
+        if(Build.VERSION.SDK_INT<=28 && publicFile) {
+            val path=File(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),"icam"),name)
+            runCatching { MediaScannerConnection.scanFile(context,arrayOf(path.absolutePath),null,null) }
+        }
+    }
+
+    fun savePair(jpeg:File,raw:File):CaptureItem {
+        require(jpeg.length()>0 && raw.length()>0)
+        val stem="IMG_${SimpleDateFormat("yyyyMMdd_HHmmss_SSS",Locale.US).format(Date())}"
+        val jpegName="$stem.jpg"; val rawName="$stem.dng"
+        fun pair(save:(File,String,String)->CaptureItem):CaptureItem {
+            val first=save(raw,rawName,"image/x-adobe-dng")
+            try { return save(jpeg,jpegName,"image/jpeg").copy(raw=first.uri) }
+            catch(e:Exception) { runCatching { removePhoto(first.uri,rawName,first.publicFile) }; throw e }
+        }
+        val item=when {
+            Build.VERSION.SDK_INT>=29 -> runCatching { pair { f,n,m -> publishMediaStore(f,n,m,false) } }.getOrElse {
+                pair { f,n,_ -> keepPrivate(f,n,false) }
+            }
+            androidx.core.content.ContextCompat.checkSelfPermission(context,android.Manifest.permission.WRITE_EXTERNAL_STORAGE)==android.content.pm.PackageManager.PERMISSION_GRANTED ->
+                runCatching { pair { f,n,m -> publishLegacy(f,n,m,false) } }.getOrElse { pair { f,n,_ -> keepPrivate(f,n,false) } }
+            else -> pair { f,n,_ -> keepPrivate(f,n,false) }
+        }
+        add(item)
+        return item
     }
     fun save(file:File,video:Boolean,style:PhotoStyle): CaptureItem {
         val ext=if(video) "mp4" else "jpg"
@@ -168,7 +233,8 @@ internal class CaptureStore(private val context:Context) {
     }
 }
 
-internal class GalleryView(context: Context, private val store:CaptureStore, private val items:List<CaptureItem>, close:()->Unit):FrameLayout(context) {
+internal class GalleryView(context: Context, private val store:CaptureStore, initialItems:List<CaptureItem>, private val close:()->Unit, private val changed:()->Unit):FrameLayout(context) {
+    private val items=initialItems.toMutableList()
     private val media=FrameLayout(context)
     private val executor=Executors.newSingleThreadExecutor()
     private val title=context.label("",14f)
@@ -176,6 +242,9 @@ internal class GalleryView(context: Context, private val store:CaptureStore, pri
     private var token=0
     private var disposed=false
     private var video:VideoView?=null
+    private lateinit var deleteAction: TextView
+    private var deleting=false
+    private var deleteDialog:android.app.AlertDialog?=null
     init {
         setBackgroundColor(0xFF080808.toInt()); isClickable=true; isFocusable=true
         addView(media,LayoutParams(-1,-1).apply { topMargin=context.dp(74); bottomMargin=context.dp(92) })
@@ -183,22 +252,68 @@ internal class GalleryView(context: Context, private val store:CaptureStore, pri
         addView(Glyph(context,"close","Close gallery").apply{setOnClickListener{close()}}, LayoutParams(context.dp(45),context.dp(45),Gravity.TOP or Gravity.LEFT).apply{topMargin=context.dp(26);leftMargin=context.dp(9)})
         val actions=LinearLayout(context).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
         addView(actions,LayoutParams(-1,context.dp(60),Gravity.BOTTOM).apply {bottomMargin=context.dp(20)})
-        fun action(label:String,block:()->Unit) {
-            actions.addView(context.label(label,13f).apply { background=pill(0xFF292928.toInt(),context.dp(22).toFloat()); setOnClickListener{block()} },
-                LinearLayout.LayoutParams(0,context.dp(43),1f).apply {marginStart=context.dp(5); marginEnd=context.dp(5)})
+        fun action(label:String,block:()->Unit): TextView {
+            val button=context.label(label,13f).apply {
+                background=pill(0xFF292928.toInt(),context.dp(22).toFloat())
+                setOnClickListener{if(!deleting) block()}
+            }
+            actions.addView(button,LinearLayout.LayoutParams(0,context.dp(43),1f).apply {marginStart=context.dp(5); marginEnd=context.dp(5)})
+            return button
         }
         action("Newer") { if(position>0){ position--; load() } }
         action("Share") {
             val item=items[position]; val type=if(item.video) "video/mp4" else "image/jpeg"
-            val send=Intent(Intent.ACTION_SEND).apply{this.type=type; putExtra(Intent.EXTRA_STREAM,item.uri); clipData=ClipData.newUri(context.contentResolver,item.name,item.uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            val send=if(item.raw==null) Intent(Intent.ACTION_SEND).apply {
+                this.type=type; putExtra(Intent.EXTRA_STREAM,item.uri); clipData=ClipData.newUri(context.contentResolver,item.name,item.uri)
+            } else Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                this.type="image/*"; putParcelableArrayListExtra(Intent.EXTRA_STREAM,arrayListOf(item.uri,item.raw))
+                clipData=ClipData.newUri(context.contentResolver,item.name,item.uri).apply { addItem(ClipData.Item(item.raw)) }
+            }
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             context.startActivity(Intent.createChooser(send,"Share capture"))
         }
+        deleteAction=action("Delete",::confirmDelete).apply { setTextColor(0xFFFF9E8D.toInt()); contentDescription="Delete this photo" }
         action("Older") { if(position<items.lastIndex){ position++; load() } }
         load()
     }
+    private fun confirmDelete() {
+        val selected=items.getOrNull(position)?.takeUnless { it.video } ?: return
+        val confirmation=if(selected.raw==null) "Delete this photo from your device? This can't be undone."
+            else "Delete this photo's JPEG and RAW files from your device? This can't be undone."
+        if(deleteDialog?.isShowing==true) return
+        val dialog=android.app.AlertDialog.Builder(context).setTitle("Delete photo?").setMessage(confirmation)
+            .setNegativeButton("Cancel",null).setPositiveButton("Delete") { _,_ ->
+                if(disposed||deleting||items.getOrNull(position)!=selected) return@setPositiveButton
+                deleting=true; deleteAction.isEnabled=false
+                executor.execute {
+                    val result=runCatching { store.deletePhoto(selected) }
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        changed()
+                        if(!disposed) {
+                            deleting=false; deleteAction.isEnabled=true
+                            result.onSuccess {
+                                items.remove(selected)
+                                if(items.isEmpty()) { close(); return@post }
+                                position=position.coerceAtMost(items.lastIndex)
+                                load()
+                            }.onFailure {
+                                // An interrupted RAW pair operation can leave the JPEG, so re-read the index.
+                                items.clear(); items.addAll(store.items())
+                                if(items.isEmpty()) close() else { position=position.coerceAtMost(items.lastIndex); load() }
+                                Toast.makeText(context,"The selected photo couldn't be fully deleted.",Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+            }.create()
+        deleteDialog=dialog
+        dialog.setOnDismissListener { if(deleteDialog===dialog) deleteDialog=null }
+        dialog.show()
+    }
     private fun load(){
         val item=items[position]; val ticket=++token
-        title.text="${if(item.video) "VIDEO" else "PHOTO"}  ${position+1} / ${items.size}"
+        deleteAction.visibility=if(item.video) View.GONE else View.VISIBLE
+        title.text="${if(item.video) "VIDEO" else if(item.raw!=null) "RAW + JPEG" else "PHOTO"}  ${position+1} / ${items.size}"
         video?.stopPlayback(); video=null; media.removeAllViews()
         if(item.video){
             val stage=VideoView(context)
@@ -218,7 +333,7 @@ internal class GalleryView(context: Context, private val store:CaptureStore, pri
             if(e.actionMasked==MotionEvent.ACTION_UP){
                 val delta=e.x-down
                 val next=if(delta>context.dp(50)) position-1 else if(delta < -context.dp(50)) position+1 else position
-                if(next!=position && next in items.indices){position=next;load()} else image.performClick()
+                if(!deleting && next!=position && next in items.indices){position=next;load()} else image.performClick()
             }
             true
         }
@@ -229,5 +344,5 @@ internal class GalleryView(context: Context, private val store:CaptureStore, pri
             } else bitmap?.recycle() }
         }
     }
-    fun release(){ disposed=true; token++; video?.stopPlayback(); executor.shutdown() }
+    fun release(){ disposed=true; token++; deleteDialog?.dismiss(); video?.stopPlayback(); executor.shutdown() }
 }

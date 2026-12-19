@@ -1,0 +1,5 @@
+MediaPipe Selfie Segmenter (square, Float16, v1), by MediaPipe / Google.
+Unmodified weights, licensed under the Apache License 2.0. The icam application code remains under MIT.
+Model source: https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite
+Model card and license: https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Square
+Model SHA-256: 191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b
