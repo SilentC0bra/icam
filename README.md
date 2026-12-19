@@ -29,3 +29,5 @@ The signing command prompts for passwords in your terminal. Do not put them in a
 ## Private release process for this repository
 
 The verified Android release input is `icam-unsigned.apk`. The manual `Sign icam APK` workflow accepts its SHA-256 and the pinned release certificate SHA-256. It verifies both before it makes the installable `icam.apk` available as the private run's artifact. No signing keys, passwords, tokens, or reference screenshots belong in this repository. Do not remove or replace the two encrypted signing secrets without a separate recovery plan: future Android updates must use the same release signing certificate.
+
+The public fingerprint used by the first release is recorded in `icam-release-certificate.sha256`. Before signing an update, compare the release certificate against that fingerprint and increment `versionCode` in the Android project. A `icam` repository access token can expire without affecting the signing certificate; do not replace the signing secrets when renewing access.
