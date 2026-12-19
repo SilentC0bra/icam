@@ -2,6 +2,14 @@
 
 A standalone Android camera app inspired by the iPhone 18 Pro Camera layout Amir shared. The interface uses original vector shapes and does not include the reference screenshots, Apple assets, or Apple camera processing. Package `app.icam.camera`. Requires Android 8.0 or newer and a camera.
 
+## Download
+
+When the release is published, download the signed **`icam.apk`** from **Assets** on the [latest GitHub release](https://github.com/SilentC0bra/icam/releases/latest). Use this installer, not the source archive or `icam-unsigned.apk`.
+
+## Open source
+
+icam's original source code is open source under the [MIT License](LICENSE). Third-party components, including the Gradle Wrapper and Android libraries, keep their own licenses.
+
 ## Camera behavior
 
 - Photo mode uses the highest compatible CameraX capture resolution in Native framing, with slow high-resolution streams allowed. The default Original setting keeps the camera's full output dimensions and JPEG bytes; the JPEG encoder is set to quality 100. You can also choose 4:3, square, or 16:9 framing; these may crop the native stream. Optional styles apply a new JPEG encoding without resizing. If a style cannot fit in memory at full size, the app saves the original and tells you. Live filter preview requires Android 12 or newer; the saved style also works on older devices.
