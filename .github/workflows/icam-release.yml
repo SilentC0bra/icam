@@ -1,0 +1,72 @@
+name: Sign icam APK
+on:
+  workflow_dispatch:
+    inputs:
+      unsigned_sha256:
+        description: SHA-256 of the reviewed unsigned APK
+        required: true
+        type: string
+      certificate_sha256:
+        description: SHA-256 of the icam release certificate
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: icam-release-signing
+  cancel-in-progress: false
+jobs:
+  sign:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'SilentC0bra/icam' && github.event.repository.private == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Read the reviewed private release input
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Sign and verify the reviewed APK
+        shell: bash
+        env:
+          EXPECTED_UNSIGNED_SHA256: ${{ inputs.unsigned_sha256 }}
+          EXPECTED_CERT_SHA256: ${{ inputs.certificate_sha256 }}
+          ICAM_KEYSTORE_B64: ${{ secrets.ICAM_SIGNING_KEYSTORE }}
+          ICAM_STORE_PASSWORD: ${{ secrets.ICAM_SIGNING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$EXPECTED_UNSIGNED_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]
+          [[ "$EXPECTED_CERT_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]
+          input=icam-unsigned.apk
+          [[ -f "$input" && ! -L "$input" ]]
+          got=$(sha256sum "$input" | cut -d ' ' -f 1)
+          [[ "$got" == "${EXPECTED_UNSIGNED_SHA256,,}" ]] || { echo 'The unsigned APK does not match the reviewed build.'; exit 1; }
+          tool="$ANDROID_HOME/build-tools/35.0.0"
+          test -x "$tool/apksigner"
+          test -x "$tool/zipalign"
+          "$tool/zipalign" -c -P 16 4 "$input"
+          test -n "$ICAM_KEYSTORE_B64"
+          test -n "$ICAM_STORE_PASSWORD"
+          staging=$(mktemp -d "$RUNNER_TEMP/icam-sign.XXXXXXXX")
+          trap 'rm -rf -- "$staging"' EXIT
+          printf '%s' "$ICAM_KEYSTORE_B64" | base64 --decode > "$staging/icam.p12"
+          printf '%s\n' "$ICAM_STORE_PASSWORD" > "$staging/password"
+          unset ICAM_KEYSTORE_B64 ICAM_STORE_PASSWORD
+          mkdir -p verified
+          "$tool/apksigner" sign --ks "$staging/icam.p12" --ks-key-alias icam --ks-pass "file:$staging/password" --out verified/icam.apk "$input"
+          "$tool/zipalign" -c -P 16 4 verified/icam.apk
+          verification=$("$tool/apksigner" verify --print-certs verified/icam.apk)
+          found=$(awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ { print tolower($2) }' <<< "$verification")
+          [[ "$found" == "${EXPECTED_CERT_SHA256,,}" ]] || { echo 'The signing certificate does not match the pinned icam certificate.'; exit 1; }
+          "$tool/aapt" dump badging verified/icam.apk > "$staging/package-info"
+          grep -Fq "package: name='app.icam.camera'" "$staging/package-info"
+          chmod 644 verified/icam.apk
+          printf 'Verified icam signing certificate SHA-256: %s\n' "$found"
+      - name: Save private installer artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: icam
+          path: verified/icam.apk
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
