@@ -69,8 +69,25 @@ class CameraActivity : ComponentActivity() {
     private lateinit var mask: View
     private lateinit var bar: ModeStrip
     private lateinit var transitionCover: ImageView
-    private lateinit var zoomRow: LinearLayout
+    private lateinit var zoomRow: ZoomStrip
+    private lateinit var zoomDial: ZoomDial
+    private var zoomPresets = emptyList<Float>()
+    private var zoomSelected: Float? = null
+    private var dialStart = 1f
+    private var dialValue: Float? = null
+    private var dialFramePending = false
+    private var zoomHaptics = true
+    private val dialFrame = Runnable { dialFramePending = false; dialValue?.let(::zoom) }
+    private var burst: BurstSession? = null
+    private class BurstSession(val id:String,val capture:ImageCapture,val style:PhotoStyle,val mirrored:Boolean) {
+        var held = true
+        var count = 0
+        var error = false
+        var styleFallback = false
+    }
+    private val burstHold = HoldGesture(::canBurst, { startBurst() }, finish = ::releaseBurst)
     private lateinit var info: TextView
+    private lateinit var burstCounter: TextView
     private lateinit var videoSettings: TextView
     private lateinit var panoGuide: TextView
     private lateinit var panoDone: TextView
@@ -176,6 +193,7 @@ class CameraActivity : ComponentActivity() {
         hideBars()
         preferOemPortrait=getPreferences(0).getBoolean("oemPortrait",false)
         levelEnabled=getPreferences(0).getBoolean("horizonLevel",false)
+        zoomHaptics=getPreferences(0).getBoolean("zoomHaptics",true)
         portraitStrength=getPreferences(0).getInt("portraitStrength",32).coerceIn(0,100)
         createUi()
         preview.previewStreamState.observe(this) { state ->
@@ -198,7 +216,9 @@ class CameraActivity : ComponentActivity() {
                     docWriting -> Unit
                     docPages.isNotEmpty() -> confirmDiscardDocuments()
                     review != null -> closePortraitReview()
-                    viewer != null -> closeViewer()
+                    viewer != null -> if((viewer as? GalleryView)?.back()!=true) closeViewer()
+                    dialValue != null -> cancelZoomGesture()
+                    burst != null -> burstHold.cancel()
                     opened -> showControls(false)
                     pano != null -> cancelPanorama()
                     currentMode == Mode.PRO -> switchTo(Mode.PHOTO)
@@ -212,7 +232,7 @@ class CameraActivity : ComponentActivity() {
         updateThumbnail()
         io.execute {
             val old=System.currentTimeMillis()-24*60*60*1000L
-            cacheDir.listFiles()?.filter { (it.name.startsWith("scan_")||it.name.startsWith("portrait_review_"))&&it.lastModified()<old }?.forEach { it.delete() }
+            cacheDir.listFiles()?.filter { (it.name.startsWith("scan_")||it.name.startsWith("portrait_review_")||it.name.startsWith("burst_capture_"))&&it.lastModified()<old }?.forEach { it.delete() }
         }
     }
     private fun hideBars() {
@@ -222,11 +242,16 @@ class CameraActivity : ComponentActivity() {
         }
     }
     override fun onWindowFocusChanged(hasFocus:Boolean) { super.onWindowFocusChanged(hasFocus); if(hasFocus) hideBars() }
+    override fun onPause() {
+        cancelZoomGesture(); burstHold.cancel(); releaseBurst()
+        super.onPause()
+    }
     override fun onStop() {
         super.onStop(); sensorsActive=false; orientationEvents.disable(); clearPreviewCover(); closeViewer(); cancelPanorama()
         unlockFocus(); if(recording!=null) stopRecording(); ticks=0; refresh()
     }
     override fun onDestroy() {
+        cancelZoomGesture(); burstHold.cancel(); releaseBurst()
         ui.removeCallbacksAndMessages(null); clearPreviewCover()
         review?.let { session -> if(!session.saving) io.execute { session.source.delete() } }
         review=null
@@ -294,6 +319,11 @@ class CameraActivity : ComponentActivity() {
         root.addView(hint)
         info=label("",13f).apply { letterSpacing=.06f; background=pill(GLASS,dp(15).toFloat(),0x22FFFFFF) }
         root.addView(info)
+        burstCounter=label("",13f,GOLD).apply {
+            letterSpacing=.04f; background=pill(GLASS,dp(16).toFloat(),0x38FFFFFF)
+            visibility=View.GONE; importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+        root.addView(burstCounter)
         videoSettings=label("",11f).apply {
             background=pill(GLASS,dp(14).toFloat(),0x40FFFFFF)
             setOnClickListener { videoSettingsDialog() }
@@ -322,7 +352,10 @@ class CameraActivity : ComponentActivity() {
         }
         panoDone=panoButton("Finish") { if(currentMode==Mode.DOCS) exportDocuments() else finishPanorama() }
         panoCancel=panoButton("Cancel") { if(currentMode==Mode.DOCS) confirmDiscardDocuments() else cancelPanorama() }
-        shutter=Glyph(this,"shutter","Take photo",false).apply { setOnClickListener { pressShutter() } }
+        shutter=Glyph(this,"shutter","Take photo",false).apply {
+            setOnClickListener { pressShutter() }
+            setOnTouchListener { v, event -> currentMode==Mode.PHOTO && burstHold.onTouch(v,event) }
+        }
         flip=Glyph(this,"flip","Switch camera").apply { setOnClickListener { flipCamera() } }
         controls=Glyph(this,"dots","Camera controls").apply { setOnClickListener { showControls(true) } }
         exposure=Glyph(this,"exposure","Exposure").apply { setOnClickListener { showControls(true); exposureDialog() } }
@@ -342,7 +375,12 @@ class CameraActivity : ComponentActivity() {
             mode!=null&&mode==currentMode
         }
         root.addView(bar)
-        zoomRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER; background=pill(0x1533332F,dp(24).toFloat()) }
+        zoomDial=ZoomDial(this)
+        root.addView(zoomDial)
+        zoomRow=ZoomStrip(this,::canDial,::beginDial,::dragDial,::endDial).apply {
+            orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER
+            background=pill(0x5833332F,dp(24).toFloat())
+        }
         root.addView(zoomRow)
         glass=View(this).apply { setBackgroundColor(0x14000000); setOnClickListener { showControls(false) }; visibility=View.GONE }
         root.addView(glass,FrameLayout.LayoutParams(-1,-1))
@@ -391,6 +429,9 @@ class CameraActivity : ComponentActivity() {
         centered(focusLockLabel,realTop+u(if(currentMode==Mode.PORTRAIT) 101 else 21),u(132),u(32))
         centered(hint,realTop+realHeight/2,min(w-u(30),u(350)),u(78))
         centered(info,max(cutoutTop+u(24),realTop-u(35)),u(84),u(31))
+        // The Photo counter is inside the preview, below the optional AE/AF lock badge.
+        // Flash/grid remain in their independent top controls, outside the preview.
+        centered(burstCounter,realTop+u(61),u(90),u(28))
         centerAt(videoSettings,u(52),max(cutoutTop+u(25),realTop-u(35)),u(94),u(36))
         centered(panoGuide,realTop+u(47),min(w-u(24),u(316)),u(68))
         centerAt(quickFlash,center-u(21),realTop-u(35),u(38))
@@ -403,7 +444,11 @@ class CameraActivity : ComponentActivity() {
         centerAt(gallery,edge,baseline,u(48)); centerAt(flip,w-edge,baseline,u(50))
         centered(bar,baseline,min(u(225),w-2*edge-u(54)),u(47))
         val zy=min(realTop+realHeight-u(33),shutterY-u(87))
-        centerAt(zoomRow,center+u(21),zy,u(168),u(37))
+        zoomRow.layoutParams=FrameLayout.LayoutParams(-2,u(42),Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin=zy-u(21) }
+        val dialWidth=min(realWidth,w)
+        val dialHeight=min(u(145),realHeight)
+        val dialBottom=min(realTop+realHeight,shutterY-u(47))
+        place(zoomDial,(w-dialWidth)/2,dialBottom-dialHeight,dialWidth,dialHeight)
         val sh = min(u(362),h/2)
         place(sheet,u(9),h-sh-max(cutoutBottom,u(10)),w-u(18),sh)
     }
@@ -434,6 +479,7 @@ class CameraActivity : ComponentActivity() {
     private fun flashAvailable()=camera?.cameraInfo?.hasFlashUnit()==true && currentMode in listOf(Mode.PHOTO,Mode.VIDEO)
     private fun alternateAvailable()=runCatching{ provider?.hasCamera(if(lens==CameraSelector.LENS_FACING_BACK) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA)==true }.getOrDefault(false)
     private fun bindCamera() {
+        cancelZoomGesture(); burstHold.cancel(); releaseBurst()
         val p=provider ?: return
         if(binding || isDestroyed) return
         binding=true
@@ -533,7 +579,7 @@ class CameraActivity : ComponentActivity() {
                 photo?.resolutionInfo?.resolution?.let { sz -> nativeFrame=max(sz.width,sz.height).toFloat()/min(sz.width,sz.height) }
             }
             currentZoom=camera?.cameraInfo?.zoomState?.value?.zoomRatio ?: 1f
-            camera?.cameraInfo?.zoomState?.observe(this) { currentZoom=it.zoomRatio; updateZoom() }
+            camera?.cameraInfo?.zoomState?.observe(this) { currentZoom=it.zoomRatio; if(dialValue==null) updateZoom() }
             camera?.cameraInfo?.cameraState?.observe(this) { state ->
                 if(generation==bindingGeneration && state.error?.code==CameraState.ERROR_STREAM_CONFIG) {
                     val selected=activeVideo
@@ -602,7 +648,8 @@ class CameraActivity : ComponentActivity() {
         if (currentMode==Mode.PRO) add(Mode.PRO)
     }
     private fun switchTo(m:Mode) {
-        if(taking||ticks>0||recording!=null||stopping||binding||pano!=null||docPages.isNotEmpty()||m==currentMode) return
+        if(taking||burst!=null||ticks>0||recording!=null||stopping||binding||pano!=null||docPages.isNotEmpty()||m==currentMode) return
+        cancelZoomGesture(); burstHold.cancel()
         if(m==Mode.PRO && !proCaps.available) return
         if(m!=Mode.PRO && m !in modes()) return
         // Photo and the software portrait use the very same preview and full-resolution capture.
@@ -747,39 +794,96 @@ class CameraActivity : ComponentActivity() {
         val c=camera?:return; val zs=c.cameraInfo.zoomState.value?:return
         c.cameraControl.setZoomRatio(value.coerceIn(zs.minZoomRatio,zs.maxZoomRatio))
     }
-    private fun zoomText(value:Float) = if(abs(value-value.roundToInt())<.045f) "${value.roundToInt()}×" else String.format(Locale.US,"%.1f×", value)
+    private fun zoomText(value:Float) = ratioLabel(value)
+    private fun cancelZoomGesture() { if(::zoomRow.isInitialized) zoomRow.cancelGesture() }
+    private fun canDial() = !opened && burst==null && !binding && currentMode !in listOf(Mode.PANO,Mode.DOCS) &&
+        camera?.cameraInfo?.zoomState?.value?.let { it.maxZoomRatio-it.minZoomRatio >= .05f } == true
+    private fun zoomMarks(low:Float, high:Float) =
+        (listOf(low,1f,2f,5f,10f,20f,50f,high).filter { it in low..high }.distinct().sorted())
+            .fold(mutableListOf<Float>()) { marks, n -> marks.apply { if(lastOrNull()?.let { n-it>=.075f } != false) add(n) } }
+
+    private fun beginDial():Boolean {
+        val z=camera?.cameraInfo?.zoomState?.value ?: return false
+        if(!canDial()) return false
+        dialStart=currentZoom.coerceIn(z.minZoomRatio,z.maxZoomRatio)
+        dialValue=dialStart
+        zoomDial.drawZoom(dialStart,z.minZoomRatio,z.maxZoomRatio,zoomMarks(z.minZoomRatio,z.maxZoomRatio),zoomText(dialStart))
+        zoomDial.animate().cancel(); zoomRow.animate().cancel()
+        zoomDial.alpha=0f; zoomDial.translationY=dp(8).toFloat(); zoomDial.visibility=View.VISIBLE
+        zoomDial.animate().alpha(1f).translationY(0f).setDuration(155).start()
+        // The pill keeps the original touch even while the dial crossfades into view.
+        zoomRow.animate().alpha(0f).setDuration(110).start()
+        return true
+    }
+    private fun dragDial(dx:Float) {
+        val old=dialValue ?: return
+        val z=camera?.cameraInfo?.zoomState?.value ?: return
+        val low=z.minZoomRatio; val high=z.maxZoomRatio
+        val travel=(zoomDial.width*.35f).coerceIn(dp(96).toFloat(),dp(158).toFloat())
+        val value=dialRatio(dialStart,dx,low,high,travel)
+        if(abs(value-old)<.0005f) return
+        val marks=zoomMarks(low,high)
+        if(zoomHaptics && marks.any { mark -> (old<mark&&value>=mark)||(old>mark&&value<=mark) })
+            zoomDial.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        dialValue=value
+        zoomDial.drawZoom(value,low,high,marks,zoomText(value))
+        if(!dialFramePending) { dialFramePending=true; zoomDial.postOnAnimation(dialFrame) }
+    }
+    private fun endDial() {
+        val value=dialValue ?: return
+        zoomDial.removeCallbacks(dialFrame); dialFramePending=false
+        dialValue=null; currentZoom=value; zoom(value)
+        zoomDial.animate().cancel(); zoomDial.animate().alpha(0f).translationY(dp(8).toFloat()).setDuration(150)
+            .withEndAction { if(dialValue==null) zoomDial.visibility=View.INVISIBLE }.start()
+        zoomRow.animate().cancel(); zoomRow.animate().alpha(1f).setDuration(135).start()
+        updateZoom()
+    }
     private fun updateZoom() {
-        zoomRow.removeAllViews()
         val state=camera?.cameraInfo?.zoomState?.value
-        if(state==null||currentMode in listOf(Mode.PANO,Mode.DOCS)){ zoomRow.visibility=View.INVISIBLE; return }
-        zoomRow.visibility=if(opened) View.INVISIBLE else View.VISIBLE
-        val one=1f.coerceIn(state.minZoomRatio,state.maxZoomRatio)
-        val presets=listOf(state.minZoomRatio.takeIf { it<.94f },one,2f.takeIf { state.maxZoomRatio>=it },5f.takeIf { state.maxZoomRatio>=it })
-        val selected=presets.filterNotNull().minByOrNull { abs(it-currentZoom) }
-        presets.forEach { n ->
-            if(n==null){ zoomRow.addView(View(this),LinearLayout.LayoutParams(0,dp(34),1f)); return@forEach }
-            val chosen=n==selected
-            val text=if(chosen) zoomText(currentZoom) else zoomText(n).dropLast(1).removePrefix("0")
-            val t=label(text,if(chosen) 12f else 11f,if(chosen) GOLD else WHITE)
-            t.contentDescription="Zoom ${zoomText(n)}"; t.isSelected=chosen
-            if(chosen) t.background=pill(0xBB383530.toInt(),dp(20).toFloat(),0x38FFFFFF)
-            val lp=LinearLayout.LayoutParams(0,dp(34),1f).apply { marginStart=dp(1); marginEnd=dp(1) }
-            zoomRow.addView(t,lp)
-            t.setOnClickListener { zoom(n) }
-            t.setOnLongClickListener { zoomDialog(); true }
+        if(state==null||currentMode in listOf(Mode.PANO,Mode.DOCS)||opened){
+            cancelZoomGesture(); zoomRow.visibility=View.INVISIBLE; return
         }
+        zoomRow.visibility=View.VISIBLE
+        val low=state.minZoomRatio; val high=state.maxZoomRatio
+        val presets=listOfNotNull(low.takeIf { it<.94f },1f.coerceIn(low,high),2f.takeIf { it in low..high },5f.takeIf { it in low..high }).distinct()
+        if(presets!=zoomPresets) {
+            cancelZoomGesture(); zoomPresets=presets; zoomRow.removeAllViews(); zoomSelected=null
+            presets.forEachIndexed { index,n ->
+                val t=label("",12f).apply {
+                    setOnClickListener { zoom(n) }
+                    setOnLongClickListener { zoomDialog(); true }
+                }
+                zoomRow.addView(t,LinearLayout.LayoutParams(dp(42),-1).apply { if(index<presets.lastIndex) marginEnd=dp(1) })
+            }
+        }
+        val selected=presets.minByOrNull { abs(it-currentZoom) }
+        presets.forEachIndexed { index,n ->
+            val t=zoomRow.getChildAt(index) as TextView
+            val chosen=n==selected
+            val text=if(chosen) zoomText(currentZoom) else zoomText(n).removeSuffix("×").removePrefix("0")
+            if(t.text!=text) t.text=text
+            if(zoomSelected!=selected) {
+                t.isSelected=chosen
+                t.setTextColor(if(chosen) GOLD else WHITE)
+                t.background=if(chosen) pill(0xBB383530.toInt(),dp(23).toFloat(),0x38FFFFFF) else null
+            }
+            val description=if(chosen) "Zoom ${zoomText(n)}, current ${zoomText(currentZoom)}" else "Zoom ${zoomText(n)}"
+            if(t.contentDescription!=description) t.contentDescription=description
+            t.isEnabled=burst==null&&!binding
+        }
+        zoomSelected=selected
     }
     private fun refresh() {
         if(!::shutter.isInitialized) return
         val active=recording!=null
-        val busy=taking||stopping||ticks>0||binding||applyingPro
+        val busy=taking||burst!=null||stopping||ticks>0||binding||applyingPro
         val canCapture=if(currentMode==Mode.VIDEO) video!=null else photo!=null
         val docs=currentMode==Mode.DOCS
         val docStack=docs&&docPages.isNotEmpty()
-        shutter.isEnabled=(canCapture&&!busy&&(!docs||docPages.size<DocumentScan.PAGE_LIMIT))||active||ticks>0
+        shutter.isEnabled=(canCapture&&!busy&&(!docs||docPages.size<DocumentScan.PAGE_LIMIT))||active||ticks>0||burst!=null
         shutter.video=currentMode==Mode.VIDEO; shutter.recording=active
         shutter.contentDescription=when {
-            active -> "Stop recording"; ticks>0 -> "Cancel timer"; currentMode==Mode.VIDEO -> "Record video"
+            burst!=null -> "Burst capture"; active -> "Stop recording"; ticks>0 -> "Cancel timer"; currentMode==Mode.VIDEO -> "Record video"
             currentMode==Mode.PANO && pano==null -> "Start panorama"
             currentMode==Mode.PANO -> "Add panorama frame"
             docs -> "Capture document page"
@@ -834,6 +938,12 @@ class CameraActivity : ComponentActivity() {
         quickGrid.contentDescription="Grid ${if(gridOn) "On" else "Off"}"
         info.visibility=if(active||ticks>0) View.VISIBLE else View.INVISIBLE
         if(ticks>0) info.text=ticks.toString()
+        val liveBurst=burst
+        burstCounter.visibility=if(liveBurst!=null) View.VISIBLE else View.GONE
+        if(liveBurst!=null) {
+            burstCounter.text="${liveBurst.count} / ${BurstStore.LIMIT}"
+            burstCounter.contentDescription="Burst: ${liveBurst.count} of ${BurstStore.LIMIT} photos saved"
+        }
         val listed=if(currentMode==Mode.PRO) listOf(Mode.PHOTO,Mode.PRO) else modes()
         bar.sync(listed.map { it.label },currentMode.label,!active&&!busy&&pano==null&&!opened&&!docStack)
         bar.alpha=if(active) .54f else 1f
@@ -853,9 +963,9 @@ class CameraActivity : ComponentActivity() {
         }
     }
     private fun showControls(open:Boolean) {
-        if(open&&(ticks>0||taking||recording!=null||stopping||pano!=null||docPages.isNotEmpty()||binding)) return
+        if(open&&(ticks>0||taking||burst!=null||recording!=null||stopping||pano!=null||docPages.isNotEmpty()||binding)) return
         opened=open; glass.visibility=if(open) View.VISIBLE else View.GONE; sheet.visibility=glass.visibility; editShortcuts.visibility=glass.visibility
-        if(open) fillSheet()
+        if(open) { cancelZoomGesture(); fillSheet() }
         refresh()
     }
     private data class Control(val label:String,val glyph:String,val value:String="",val click:()->Unit)
@@ -878,6 +988,7 @@ class CameraActivity : ComponentActivity() {
                 if(proCaps.whiteBalance.isNotEmpty()) add(Control("WHITE BALANCE","styles",CaptureCapabilities.whiteBalances[pro.whiteBalance] ?: "Auto",::whiteBalanceDialog))
                 if(proCaps.focusMax!=null) add(Control("FOCUS","focus",if(pro.focus==null) "Auto" else focusLabel(pro.focus!!),::manualFocusDialog))
                 if(rawSupported()) add(Control("FORMAT","photo",if(rawPair) "RAW + JPEG" else "JPEG",::proFormatDialog))
+                add(Control("ZOOM","ratio",zoomText(currentZoom),::zoomDialog))
                 add(Control("AUTO","flash","Reset") { applyPro(ProSettings()); fillSheet() })
                 add(Control("PHOTO","close","Exit Pro") { switchTo(Mode.PHOTO) })
             }
@@ -1027,15 +1138,17 @@ class CameraActivity : ComponentActivity() {
         val range=state.exposureCompensationRange
         slider("Exposure",range.upper-range.lower,state.exposureCompensationIndex-range.lower,
             { String.format(Locale.US,"%+.1f EV",(it+range.lower)*state.exposureCompensationStep.toFloat()) },
-            { c.cameraControl.setExposureCompensationIndex(it+range.lower) })
+            apply={ c.cameraControl.setExposureCompensationIndex(it+range.lower) })
     }
     private fun zoomDialog() {
         val z=camera?.cameraInfo?.zoomState?.value?:return
         val low=z.minZoomRatio; val max=z.maxZoomRatio
         if(max-low<.05f) { msg("Zoom unavailable on this camera");return }
-        slider("Zoom",100,(100*(currentZoom-low)/(max-low)).roundToInt(),{zoomText(low+(max-low)*it/100f)},{zoom(low+(max-low)*it/100f)})
+        val span=ln(max/low)
+        fun value(step:Int)=low*exp(span*step/100f)
+        slider("Zoom",100,(100*ln(currentZoom.coerceIn(low,max)/low)/span).roundToInt(),{zoomText(value(it))},true){zoom(value(it))}
     }
-    private fun slider(title:String,max:Int,initial:Int,format:(Int)->String,apply:(Int)->Unit) {
+    private fun slider(title:String,max:Int,initial:Int,format:(Int)->String,showHaptics:Boolean=false,apply:(Int)->Unit) {
         val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(20),dp(14),dp(20),dp(6)) }
         val text=label(format(initial),15f); box.addView(text,LinearLayout.LayoutParams(-1,dp(29)))
         val seek=SeekBar(this).apply { this.max=max; progress=initial }
@@ -1045,11 +1158,18 @@ class CameraActivity : ComponentActivity() {
             override fun onStartTrackingTouch(v:SeekBar) {}
             override fun onStopTrackingTouch(v:SeekBar) {}
         })
+        if(showHaptics) box.addView(CheckBox(this).apply {
+            this.text="Zoom mark vibration"; isChecked=zoomHaptics
+            setOnCheckedChangeListener { _, checked ->
+                zoomHaptics=checked
+                getPreferences(0).edit().putBoolean("zoomHaptics",checked).apply()
+            }
+        },LinearLayout.LayoutParams(-1,dp(48)))
         android.app.AlertDialog.Builder(this).setTitle(title).setView(box).setPositiveButton("Done",null).setOnDismissListener{if(opened) fillSheet()}.show()
     }
     private fun pressShutter() {
         if(ticks>0){ticks=0;refresh();return}
-        if(taking||stopping||binding||applyingPro) return
+        if(taking||burst!=null||stopping||binding||applyingPro) return
         if(currentMode==Mode.PRO&&proNeedsConfirmation){ msg("Reset the manual settings before capturing"); return }
         if(recording!=null){stopRecording();return}
         if(opened) showControls(false)
@@ -1073,6 +1193,71 @@ class CameraActivity : ComponentActivity() {
     private val tick = object:Runnable {
         override fun run() { if(ticks<=0) return; ticks--; refresh(); if(ticks==0) takePhoto() else ui.postDelayed(this,1000) }
     }
+    private fun canBurst() = currentMode==Mode.PHOTO && photo!=null && !isDestroyed && !taking && !binding &&
+        ticks==0 && burst==null && !opened && viewer==null && dialValue==null
+
+    private fun startBurst():Boolean {
+        val capture=photo ?: return false
+        if(!canBurst()) return false
+        // A held shutter is immediate. The timer still applies to a normal tap.
+        val session=BurstSession(captureStore.bursts.createId(),capture,captureStore.style,lens==CameraSelector.LENS_FACING_FRONT)
+        burst=session; refresh(); nextBurstFrame(session)
+        return true
+    }
+
+    private fun releaseBurst() { burst?.held=false }
+
+    private fun nextBurstFrame(session:BurstSession) {
+        if(burst!==session) return
+        if(!session.held||session.error||session.count>=BurstStore.LIMIT||isFinishing||isDestroyed||
+            !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)||photo!==session.capture) {
+            finishBurst(session); return
+        }
+        val raw=runCatching { File.createTempFile("burst_capture_",".jpg",cacheDir) }.getOrElse {
+            session.error=true; finishBurst(session); return
+        }
+        val ordinal=session.count+1
+        val metadata=ImageCapture.Metadata().apply { isReversedHorizontal=session.mirrored }
+        val out=ImageCapture.OutputFileOptions.Builder(raw).setMetadata(metadata).build()
+        try {
+            session.capture.takePicture(out,main,object:ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(result:ImageCapture.OutputFileResults) {
+                    io.execute {
+                        val saved=runCatching { captureStore.saveBurstFrame(session.id,ordinal,raw,session.style) }
+                        raw.delete()
+                        runOnUiThread {
+                            if(burst!==session) return@runOnUiThread
+                            saved.onSuccess { fallback -> session.count++; session.styleFallback=session.styleFallback||fallback }
+                                .onFailure { Log.w("icam","Couldn't save burst frame",it); session.error=true }
+                            if(!isDestroyed) refresh()
+                            nextBurstFrame(session)
+                        }
+                    }
+                }
+                override fun onError(e:ImageCaptureException) {
+                    raw.delete(); session.error=true; Log.w("icam","Burst capture failed",e); finishBurst(session)
+                }
+            })
+        } catch(e:Exception) {
+            raw.delete(); session.error=true; Log.w("icam","Couldn't start burst frame",e); finishBurst(session)
+        }
+    }
+
+    private fun finishBurst(session:BurstSession) {
+        if(burst!==session) return
+        burst=null
+        if(isDestroyed||isFinishing) return
+        val summary=when {
+            session.count==0 && session.error -> "Couldn't save a burst photo"
+            session.count==0 -> ""
+            session.error -> "Burst stopped. ${session.count} photos saved in Recent captures."
+            session.styleFallback -> "${session.count} burst photos saved. Some used original colors."
+            else -> "${session.count} ${if(session.count==1) "photo" else "photos"} saved in one burst"
+        }
+        info.setTextColor(WHITE); refresh(); updateThumbnail()
+        if(summary.isNotEmpty()) msg(summary)
+    }
+
     private fun takePhoto() {
         val capture=photo?:return
         if(taking||isDestroyed) return
@@ -1517,25 +1702,26 @@ class CameraActivity : ComponentActivity() {
         finally { reader.release() }
     }
     private fun updateThumbnail() {
-        val item=captureStore.items().firstOrNull() ?: run { thumb.setImageDrawable(null); return }
+        val item=captureStore.galleryItems().firstOrNull() ?: run { thumb.setImageDrawable(null); return }
         io.execute {
             val small=runCatching { captureStore.bitmap(item,dp(64)) }.getOrNull()
             runOnUiThread {
-                if(!isDestroyed && captureStore.items().firstOrNull()?.uri==item.uri) thumb.setImageBitmap(small)
+                if(!isDestroyed && captureStore.galleryItems().firstOrNull()?.uri==item.uri) thumb.setImageBitmap(small)
                 else small?.recycle()
             }
         }
     }
     private fun openViewer() {
-        val items=captureStore.items()
+        val items=captureStore.galleryItems()
         if(items.isEmpty()) { msg("No captures yet");return }
         showControls(false)
         closeViewer()
         val panel=GalleryView(this,captureStore,items,{closeViewer()},{if(!isDestroyed) updateThumbnail()})
         viewer=panel
-        root.addView(panel,FrameLayout.LayoutParams(-1,-1))
+        hideCameraFromAccessibility()
+        root.addView(panel,FrameLayout.LayoutParams(-1,-1)); panel.requestFocus()
     }
-    private fun closeViewer() { val v=viewer?:return; (v as? GalleryView)?.release(); root.removeView(v); viewer=null }
+    private fun closeViewer() { val v=viewer?:return; (v as? GalleryView)?.release(); root.removeView(v); viewer=null; restoreCameraAccessibility() }
     override fun onKeyDown(keyCode:Int,event:KeyEvent?):Boolean {
         if(viewer==null && (keyCode==KeyEvent.KEYCODE_VOLUME_UP||keyCode==KeyEvent.KEYCODE_VOLUME_DOWN)) {
             if(event?.repeatCount==0) pressShutter()

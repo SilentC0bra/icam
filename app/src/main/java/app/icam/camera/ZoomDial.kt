@@ -1,0 +1,92 @@
+package app.icam.camera
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.view.View
+import kotlin.math.*
+
+internal class ZoomDial(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bounds = RectF()
+    private var value = 1f
+    private var low = 1f
+    private var high = 1f
+    private var marks = emptyList<Float>()
+    private var text = "1×"
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        visibility = INVISIBLE
+    }
+
+    fun drawZoom(value: Float, low: Float, high: Float, marks: List<Float>, text: String) {
+        this.value = value
+        this.low = low
+        this.high = high
+        this.marks = marks
+        this.text = text
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val cx = width / 2f
+        val radius = width * .61f
+        val cy = radius + context.dp(2)
+        val displayRadius = radius - context.dp(11)
+        paint.color = 0xBD201E1B.toInt()
+        canvas.drawCircle(cx, cy, radius, paint)
+        val span = ln(high / low)
+        if (span < .001f) return
+        val centerLog = ln(value / low)
+        fun angleAt(scale: Float) = ((ln(scale / low) - centerLog) / span * 141f)
+        fun ticks(deg: Float, major: Boolean) {
+            val a = Math.toRadians(deg.toDouble())
+            val dx = sin(a).toFloat(); val dy = -cos(a).toFloat()
+            val inner = displayRadius - context.dp(if (major) 10 else 6)
+            paint.color = if (major) 0xE6FFFFFF.toInt() else 0x57FFFFFF
+            paint.strokeWidth = context.dp(if (major) 2 else 1).toFloat()
+            canvas.drawLine(cx + dx * displayRadius, cy + dy * displayRadius, cx + dx * inner, cy + dy * inner, paint)
+        }
+        for (i in 0..56) {
+            val scale = low * exp(span * i / 56f)
+            val deg = angleAt(scale)
+            if (abs(deg) in 1.8f..58f && marks.none { abs(angleAt(it)-deg) < 1.45f }) ticks(deg, false)
+        }
+        paint.textAlign = Paint.Align.CENTER
+        val font = resources.displayMetrics.scaledDensity
+        for (ratio in marks) {
+            val deg = angleAt(ratio)
+            if (abs(deg) !in 11f..54f) continue
+            ticks(deg, true)
+            val a = Math.toRadians(deg.toDouble())
+            val labelR = displayRadius - context.dp(27)
+            val labelX = cx + sin(a).toFloat() * labelR
+            val labelY = cy - cos(a).toFloat() * labelR
+            paint.color = Color.WHITE; paint.textSize = 13f * font
+            canvas.save()
+            canvas.rotate(deg * .64f, labelX, labelY)
+            canvas.drawText(ratioLabel(ratio).removeSuffix("×"), labelX, labelY, paint)
+            canvas.restore()
+        }
+        val indicatorY = cy - displayRadius - context.dp(2)
+        paint.color = GOLD
+        bounds.set(cx - context.dp(2), indicatorY, cx + context.dp(2), indicatorY + context.dp(13))
+        canvas.drawRoundRect(bounds, 2f, 2f, paint)
+        paint.textSize = 19f * font; paint.isFakeBoldText = true
+        canvas.drawText(text, cx, indicatorY + context.dp(38), paint)
+        paint.isFakeBoldText = false
+    }
+}
+
+internal fun ratioLabel(value: Float): String =
+    if (abs(value - value.roundToInt()) < .045f) "${value.roundToInt()}×"
+    else String.format(java.util.Locale.US, "%.1f×", value)
+
+/** Leftward touch travel increases the camera ratio, as it moves the scale under the fixed mark. */
+internal fun dialRatio(start:Float, dx:Float, minimum:Float, maximum:Float, travel:Float):Float {
+    val span=ln(maximum/minimum)
+    return exp(ln(start.coerceIn(minimum,maximum))-dx/travel*span).coerceIn(minimum,maximum)
+}
