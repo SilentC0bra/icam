@@ -71,6 +71,7 @@ class CameraActivity : ComponentActivity() {
     private lateinit var bar: ModeStrip
     private lateinit var transitionCover: ImageView
     private lateinit var zoomRow: ZoomStrip
+    private lateinit var lowerScrim: View
     private lateinit var zoomDial: ZoomDial
     private var zoomPresets = emptyList<Float>()
     private var zoomSelected: Float? = null
@@ -104,7 +105,7 @@ class CameraActivity : ComponentActivity() {
     private lateinit var settingsButton: Glyph
     private lateinit var gallery: FrameLayout
     private lateinit var thumb: ImageView
-    private lateinit var sheet: LinearLayout
+    private lateinit var sheet: FrostedControls
     private lateinit var glass: View
     private var lastLayoutW = 0
     private var lastLayoutH = 0
@@ -376,6 +377,12 @@ class CameraActivity : ComponentActivity() {
         peaking=FocusPeaking(this,preview); root.addView(peaking,FrameLayout.LayoutParams(1,1))
         framing=FramingOverlay(this); root.addView(framing,FrameLayout.LayoutParams(1,1))
         horizon=HorizonView(this); root.addView(horizon,FrameLayout.LayoutParams(1,1))
+        lowerScrim=View(this).apply {
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            background=android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x00000000,0x24000000,0x70000000))
+        }
+        root.addView(lowerScrim,FrameLayout.LayoutParams(1,1))
         focusLockLabel=label("AE/AF LOCK",12f,GOLD).apply {
             background=pill(0xEE27241A.toInt(),dp(14).toFloat()); visibility=View.GONE
             accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -452,7 +459,7 @@ class CameraActivity : ComponentActivity() {
         root.addView(zoomRow)
         glass=View(this).apply { setBackgroundColor(0x14000000); setOnClickListener { showControls(false) }; visibility=View.GONE }
         root.addView(glass,FrameLayout.LayoutParams(-1,-1))
-        sheet=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.TOP; background=palette.surface(context,35); setPadding(dp(14),0,dp(14),dp(12)); isClickable=true; visibility=View.GONE }
+        sheet=FrostedControls(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.TOP; if(palette!=CamTheme.GLASS) background=palette.surface(context,35); setPadding(dp(14),0,dp(14),dp(12)); isClickable=true; visibility=View.GONE }
         root.addView(sheet)
         editShortcuts=label("Edit",12f).apply {
             background=pill(GLASS,dp(16).toFloat(),0x40FFFFFF); setOnClickListener { editShortcutsDialog() }; visibility=View.GONE
@@ -484,9 +491,10 @@ class CameraActivity : ComponentActivity() {
         val baseline=h-max(u(55),cutoutBottom+u(27))
         val shutterY=baseline-u(96)
         val zoomY=shutterY-u(77)
-        val frameTop=max(cutoutTop+u(68),(h*.115).roundToInt())
-        val frameBottom=(zoomY-u(28)).coerceAtLeast(frameTop+1)
-        val box=CameraFrame.fit(w-2*u(8), frameTop, frameBottom, framingAspect.toFloat())
+        val large=currentMode!=Mode.DOCS && currentMode!=Mode.PANO
+        val frameTop=if(large) max(cutoutTop+u(62),(h*.101).roundToInt()) else max(cutoutTop+u(68),(h*.115).roundToInt())
+        val frameBottom=(if(large) baseline-u(20) else zoomY-u(28)).coerceAtLeast(frameTop+1)
+        val box=CameraFrame.fit(if(large) w else w-2*u(8),frameTop,frameBottom,framingAspect.toFloat())
         val realTop=box.top
         val realWidth=box.width
         val realHeight=box.height
@@ -495,11 +503,15 @@ class CameraActivity : ComponentActivity() {
         place(peaking,(w-realWidth)/2,realTop,realWidth,realHeight)
         place(framing,(w-realWidth)/2,realTop,realWidth,realHeight)
         place(horizon,(w-realWidth)/2,realTop,realWidth,realHeight)
+        val scrimStart=max(realTop,zoomY-u(55))
+        val scrimHeight=realTop+realHeight-scrimStart
+        lowerScrim.visibility=if(large && scrimHeight>0) View.VISIBLE else View.GONE
+        if(scrimHeight>0) place(lowerScrim,(w-realWidth)/2,scrimStart,realWidth,scrimHeight)
         centered(focusLockLabel,realTop+u(if(currentMode==Mode.PORTRAIT) 101 else 21),u(132),u(32))
         centered(hint,realTop+realHeight/2,min(w-u(30),u(350)),u(78))
         centered(info,cutoutTop+u(35),u(84),u(31))
         // The Photo counter is inside the preview, below the optional AE/AF lock badge.
-        // Flash/grid remain in their independent top controls, outside the preview.
+        // Camera buttons keep independent touch bounds as the preview expands.
         centered(burstCounter,realTop+u(61),u(90),u(28))
         centerAt(videoSettings,directional(u(61)),cutoutTop+u(34),u(106),u(38))
         centerAt(settingsButton,directional(w-u(32)),cutoutTop+u(34),u(46))
@@ -519,7 +531,7 @@ class CameraActivity : ComponentActivity() {
         val dialHeight=u(124)
         val dialBottom=shutterY-u(47)
         place(zoomDial,(w-dialWidth)/2,dialBottom-dialHeight,dialWidth,dialHeight)
-        val sh = min(u(456),(h*.62f).roundToInt())
+        val sh = if(camTheme==CamTheme.GLASS) min(u(374),(h*.57f).roundToInt()) else min(u(456),(h*.62f).roundToInt())
         place(sheet,u(9),h-sh-max(cutoutBottom,u(10)),w-u(18),sh)
     }
     private fun setupCamera() {
@@ -948,6 +960,7 @@ class CameraActivity : ComponentActivity() {
             cancelZoomGesture(); zoomPresets=presets; zoomRow.removeAllViews(); zoomSelected=null
             presets.forEachIndexed { index,n ->
                 val t=label("",12f).apply {
+                    if(camTheme==CamTheme.GLASS) setShadowLayer(dp(2).toFloat(),0f,dp(1).toFloat(),0xDD16161A.toInt())
                     setOnClickListener { zoom(n) }
                     setOnLongClickListener { zoomDialog(); true }
                 }
@@ -962,8 +975,7 @@ class CameraActivity : ComponentActivity() {
             if(t.text!=text) t.text=text
             if(zoomSelected!=selected) {
                 t.isSelected=chosen
-                t.setTextColor(if(chosen) camTheme.accent else camTheme.text)
-                t.background=if(chosen) camTheme.surface(this,22,true) else null
+                t.styleZoomPreset(chosen)
             }
             val description=if(chosen) word("Zoom %1\$s, current %2\$s",zoomText(n),zoomText(currentZoom)) else word("Zoom %s",zoomText(n))
             if(t.contentDescription!=description) t.contentDescription=description
@@ -1067,7 +1079,7 @@ class CameraActivity : ComponentActivity() {
     private fun showControls(open:Boolean) {
         if(open&&(ticks>0||taking||burst!=null||recording!=null||stopping||pano!=null||docPages.isNotEmpty()||binding)) return
         opened=open; glass.visibility=if(open) View.VISIBLE else View.GONE; sheet.visibility=glass.visibility; editShortcuts.visibility=glass.visibility
-        if(open) { cancelZoomGesture(); fillSheet() }
+        if(open) { cancelZoomGesture(); sheet.freezeFrom(preview); fillSheet() } else sheet.clearFrost()
         refresh()
     }
     private data class Control(val label:String,val glyph:String,val value:String="",val click:()->Unit)
@@ -1131,7 +1143,8 @@ class CameraActivity : ComponentActivity() {
             values.forEach { item ->
                 val cell=LinearLayout(this).apply{gravity=Gravity.CENTER; orientation=LinearLayout.VERTICAL; contentDescription="${word(item.label)} ${word(item.value)}".trim(); setOnClickListener{item.click()}}
                 row.addView(cell,LinearLayout.LayoutParams(0,-1,1f))
-                cell.addView(Glyph(this,item.glyph,"",true).apply { importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO },LinearLayout.LayoutParams(dp(49),dp(49)))
+                val icon=if(camTheme==CamTheme.GLASS) min(43,max(32,((sheet.layoutParams.height/resources.displayMetrics.density-48f)/(if(list.size+(if(horizon.supported) 1 else 0)>=10) 4 else 3)-28f).roundToInt())) else 49
+                cell.addView(Glyph(this,item.glyph,"",true).apply { importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO },LinearLayout.LayoutParams(dp(icon),dp(icon)))
                 cell.addView(label(item.label,10f).apply{letterSpacing=if(camRtl) 0f else .05f; maxLines=2;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},LinearLayout.LayoutParams(-1,dp(16)))
                 if(item.value.isNotEmpty()) cell.addView(label(item.value,9f,camTheme.muted).apply{importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},LinearLayout.LayoutParams(-1,dp(13)))
             }

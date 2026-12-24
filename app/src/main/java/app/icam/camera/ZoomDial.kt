@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.RectF
 import android.view.View
 import kotlin.math.*
@@ -11,6 +13,13 @@ import kotlin.math.*
 internal class ZoomDial(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bounds = RectF()
+    private var glassEdge:Shader?=null
+    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int) {
+        super.onSizeChanged(w,h,oldw,oldh)
+        if(context.camTheme==CamTheme.GLASS && w>0 && h>0) {
+            glassEdge=LinearGradient(0f,0f,w.toFloat(),h.toFloat(),intArrayOf(0xC3D8E2EF.toInt(),0x82495566.toInt(),0xBE191923.toInt()),null,Shader.TileMode.CLAMP)
+        }
+    }
     private var value = 1f
     private var low = 1f
     private var high = 1f
@@ -37,7 +46,14 @@ internal class ZoomDial(context: Context) : View(context) {
         val cy = radius + context.dp(2)
         val displayRadius = radius - context.dp(11)
         paint.color = 0xBD201E1B.toInt()
+        paint.shader=glassEdge
         canvas.drawCircle(cx, cy, radius, paint)
+        paint.shader=null
+        if(glassEdge!=null) {
+            paint.style=Paint.Style.STROKE; paint.strokeWidth=context.dp(1).toFloat(); paint.color=0x8AF6FAFF.toInt()
+            canvas.drawCircle(cx,cy,radius-context.dp(1),paint)
+            paint.style=Paint.Style.FILL
+        }
         val span = ln(high / low)
         if (span < .001f) return
         val centerLog = ln(value / low)

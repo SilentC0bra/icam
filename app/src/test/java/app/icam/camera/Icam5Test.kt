@@ -60,9 +60,46 @@ class Icam5Test {
             render(root,"${mode.lowercase()}-${ratio.lowercase()}")
             assertEquals(shutterBounds,Rect(shutter.left,shutter.top,shutter.right,shutter.bottom))
             assertEquals(zoomY,zoom.top)
-            assertTrue(preview.bottom<zoom.top)
+            assertTrue(preview.width>=385)
+            assertTrue(zoom.bottom+12<=shutter.top)
+            assertTrue(shutter.bottom+12<=field<View>(activity,"bar").top)
+            if(ratio=="WIDE") assertTrue(preview.bottom>shutter.top)
             assertTrue(abs(widthHeight-preview.width.toFloat()/preview.height)<.012f)
         }
+        controller.pause().stop().destroy()
+    }
+    @Test fun liquidGlassZoomAndExpandedViewfinderPixels() {
+        val base=Robolectric.buildActivity(Activity::class.java).setup().get()
+        base.camPrefs().edit().putString("appearance","GLASS").putString("language","en").commit()
+        val controller=Robolectric.buildActivity(CameraActivity::class.java).create().start().resume().visible()
+        val activity=controller.get(); val root=field<View>(activity,"root")
+        val preview=field<View>(activity,"preview"); val zoom=field<ZoomStrip>(activity,"zoomRow")
+        val gradient=android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+            intArrayOf(0xFF8D6245.toInt(),0xFF8AABA1.toInt(),0xFF262637.toInt(),0xFFDBA866.toInt()))
+        preview.background=gradient
+        fun fakeZoom() {
+            zoom.visibility=View.VISIBLE; zoom.removeAllViews()
+            listOf(".5","1×","2","5").forEachIndexed { index,text ->
+                val label=activity.label(text,13f)
+                label.styleZoomPreset(index==1); zoom.addView(label, android.widget.LinearLayout.LayoutParams(42,-1))
+            }
+        }
+        render(root,"glass-before-layout"); hideHints(activity)
+        enumField(activity,"currentMode","VIDEO"); enumField(activity,"ratio","WIDE"); arrange(activity); refresh(activity); fakeZoom()
+        val rendered=render(root,"glass-video-expanded")
+        assertTrue(preview.width>=385 && preview.height>=680)
+        assertTrue(zoom.bottom<=field<View>(activity,"shutter").top)
+        val backing=Bitmap.createBitmap(200,65,Bitmap.Config.ARGB_8888)
+        val c=Canvas(backing); c.drawColor(Color.RED); c.save(); c.clipRect(100,0,200,65); c.drawColor(Color.BLUE); c.restore()
+        zoom.layout(0,0,zoom.width,zoom.height); zoom.draw(c)
+        assertTrue(Color.red(backing.getPixel(12,16))>Color.blue(backing.getPixel(12,16)))
+        assertTrue(Color.blue(backing.getPixel(151,16))>Color.red(backing.getPixel(151,16)))
+        assertTrue(rendered.width==400)
+        val open=activity.javaClass.getDeclaredMethod("showControls",Boolean::class.javaPrimitiveType).apply { isAccessible=true }
+        open.invoke(activity,true); render(root,"glass-controls-expanded")
+        open.invoke(activity,false); enumField(activity,"currentMode","PHOTO"); enumField(activity,"ratio","UPRIGHT_WIDE"); arrange(activity); refresh(activity); fakeZoom()
+        render(root,"glass-upright-landscape")
+        assertEquals(400,preview.width); assertEquals(225,preview.height)
         controller.pause().stop().destroy()
     }
     @Test fun settingsThemesLocalesAndIconPixels() {

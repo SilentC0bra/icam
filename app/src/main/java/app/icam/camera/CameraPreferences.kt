@@ -22,16 +22,19 @@ internal enum class CamTheme(val title:String, val background:Int, val text:Int,
     BLACK("Black",0xFF101012.toInt(),app.icam.camera.WHITE,0xFFB9B9C1.toInt(),GOLD,0xFF26262B.toInt(),0xFF484850.toInt()),
     WHITE("White",0xFFF7F6F5.toInt(),0xFF15151C.toInt(),0xFF494951.toInt(),0xFF6E5000.toInt(),0xFFE9E8ED.toInt(),0xFFCDCCD5.toInt()),
     GRAY("Gray",0xFF38393F.toInt(),app.icam.camera.WHITE,0xFFD8D8DD.toInt(),GOLD,0xFF50515A.toInt(),0xFF6D6E79.toInt()),
-    GLASS("Liquid Glass",0xFF191C29.toInt(),app.icam.camera.WHITE,0xFFD4D7E2.toInt(),0xFFFFE28B.toInt(),0xD1374053.toInt(),0x8BB7C4E6.toInt());
+    GLASS("Liquid Glass",0xFF101114.toInt(),app.icam.camera.WHITE,0xFFDDDEE2.toInt(),0xFFFFE28B.toInt(),0x9B2B2C31.toInt(),0x67EAF0F9.toInt());
 
     fun backdrop() = if(this==GLASS) GradientDrawable(GradientDrawable.Orientation.TL_BR,
-        intArrayOf(0xFF263247.toInt(),background,0xFF342B43.toInt())) else android.graphics.drawable.ColorDrawable(background)
+        intArrayOf(0xFF20232B.toInt(),background,0xFF16151A.toInt())) else android.graphics.drawable.ColorDrawable(background)
     fun surface(context:Context,radius:Int=24,highlight:Boolean=false):GradientDrawable {
         val g=if(this==GLASS) GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            if(highlight) intArrayOf(0xD15B6982.toInt(),0xD14D405B.toInt()) else intArrayOf(0xCB46546B.toInt(),0xD32D3246.toInt()))
-            else GradientDrawable().apply { setColor(if(highlight) blend(plate,accent,.16f) else plate) }
+            when {
+                highlight -> intArrayOf(0x93F4F6FC.toInt(),0x573D4551,0x68484B56)
+                radius>=32 && radius<40 -> intArrayOf(0x9A858D98.toInt(),0xAB32343A.toInt(),0xDA111116.toInt())
+                else -> intArrayOf(0x687D8492,0x443D424D,0x7D121419)
+            }) else GradientDrawable().apply { setColor(if(highlight) blend(plate,accent,.16f) else plate) }
         g.cornerRadius=context.dp(radius).toFloat()
-        g.setStroke(context.dp(1),outline)
+        g.setStroke(context.dp(1),if(this==GLASS && highlight) 0xAAF5F7FF.toInt() else outline)
         return g
     }
     private fun blend(a:Int,b:Int,t:Float)=Color.rgb((Color.red(a)*(1-t)+Color.red(b)*t).toInt(),
