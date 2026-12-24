@@ -526,16 +526,16 @@ class CameraActivity : ComponentActivity() {
         centerAt(panoCancel,edge,shutterY,u(68),u(44)); centerAt(panoDone,w-edge,shutterY,u(68),u(44))
         centerAt(gallery,directional(edge),baseline,u(48)); centerAt(flip,directional(w-edge),baseline,u(50))
         centered(bar,baseline,min(u(225),w-2*edge-u(54)),u(47))
-        // In Photo, both zoom states sit against the same edge of the shutter row.
-        // Keep the view bounds clear of the shutter so it remains independently tappable.
+        // Keep the Photo dial clear of the capture row even while it animates.
         val shutterTop=shutterY-u(79)/2
         val zoomHeight=u(42)
         val photoZoom=currentMode==Mode.PHOTO
         val zoomTop=if(photoZoom) shutterTop-u(4)-zoomHeight else zoomY-u(21)
         zoomRow.layoutParams=FrameLayout.LayoutParams(-2,zoomHeight,Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin=zoomTop }
         val dialWidth=w
-        val dialHeight=u(124)
-        val dialBottom=if(photoZoom) shutterTop else shutterY-u(47)
+        zoomDial.dockValueToStrip=photoZoom
+        val dialHeight=u(124)+if(photoZoom) dp(ZoomDial.STRIP_HEIGHT_DP) else 0
+        val dialBottom=if(photoZoom) shutterTop-u(16) else shutterY-u(47)
         place(zoomDial,(w-dialWidth)/2,dialBottom-dialHeight,dialWidth,dialHeight)
         val sh = when {
             currentMode==Mode.VIDEO -> min(u(323),(h*.57f).roundToInt())
@@ -922,6 +922,7 @@ class CameraActivity : ComponentActivity() {
         (listOf(low,1f,2f,5f,10f,20f,50f,high).filter { it in low..high }.distinct().sorted())
             .fold(mutableListOf<Float>()) { marks, n -> marks.apply { if(lastOrNull()?.let { n-it>=.075f } != false) add(n) } }
 
+    private fun dialTravel()=if(currentMode==Mode.PHOTO) 0f else dp(8).toFloat()
     private fun beginDial():Boolean {
         val z=camera?.cameraInfo?.zoomState?.value ?: return false
         if(!canDial()) return false
@@ -929,7 +930,8 @@ class CameraActivity : ComponentActivity() {
         dialValue=dialStart
         zoomDial.drawZoom(dialStart,z.minZoomRatio,z.maxZoomRatio,zoomMarks(z.minZoomRatio,z.maxZoomRatio),zoomText(dialStart))
         zoomDial.animate().cancel(); zoomRow.animate().cancel()
-        zoomDial.alpha=0f; zoomDial.translationY=dp(8).toFloat(); zoomDial.visibility=View.VISIBLE
+        if(currentMode==Mode.PHOTO) lowerScrim.alpha=0f
+        zoomDial.alpha=0f; zoomDial.translationY=dialTravel(); zoomDial.visibility=View.VISIBLE
         zoomDial.animate().alpha(1f).translationY(0f).setDuration(155).start()
         // The pill keeps the original touch even while the dial crossfades into view.
         zoomRow.animate().alpha(0f).setDuration(110).start()
@@ -953,7 +955,8 @@ class CameraActivity : ComponentActivity() {
         val value=dialValue ?: return
         zoomDial.removeCallbacks(dialFrame); dialFramePending=false
         dialValue=null; currentZoom=value; zoom(value)
-        zoomDial.animate().cancel(); zoomDial.animate().alpha(0f).translationY(dp(8).toFloat()).setDuration(150)
+        lowerScrim.alpha=1f
+        zoomDial.animate().cancel(); zoomDial.animate().alpha(0f).translationY(dialTravel()).setDuration(150)
             .withEndAction { if(dialValue==null) zoomDial.visibility=View.INVISIBLE }.start()
         zoomRow.animate().cancel(); zoomRow.animate().alpha(1f).setDuration(135).start()
         updateZoom()

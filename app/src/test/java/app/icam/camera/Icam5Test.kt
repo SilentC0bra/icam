@@ -64,7 +64,9 @@ class Icam5Test {
             if(mode=="PHOTO") {
                 assertEquals(photoZoomY,zoom.top)
                 assertEquals(4,shutter.top-zoom.bottom)
-                assertEquals(shutter.top,dial.bottom)
+                assertEquals(16,shutter.top-dial.bottom)
+                assertTrue(dial.bottom<=field<View>(activity,"exposure").top && dial.bottom<=field<View>(activity,"controls").top)
+                assertTrue((dial as ZoomDial).dockValueToStrip)
             } else {
                 assertEquals(17,shutter.top-zoom.bottom)
                 assertEquals(8,shutter.top-dial.bottom)
@@ -108,6 +110,29 @@ class Icam5Test {
         render(root,"glass-upright-landscape")
         assertEquals(400,preview.width); assertEquals(225,preview.height)
         controller.pause().stop().destroy()
+    }
+    @Test fun photoShowsTenTimesInsideTheStrip() {
+        val base=Robolectric.buildActivity(Activity::class.java).setup().get()
+        for(theme in listOf(CamTheme.BLACK,CamTheme.GLASS)) {
+            base.camPrefs().edit().putString("appearance",theme.name).putString("language","en").commit()
+            val controller=Robolectric.buildActivity(CameraActivity::class.java).create().start().resume().visible()
+            val a=controller.get(); val root=field<View>(a,"root")
+            val dial=field<ZoomDial>(a,"zoomDial"); val shutter=field<View>(a,"shutter")
+            hideHints(a); render(root,"photo-dial-layout")
+            field<View>(a,"preview").setBackgroundColor(Color.rgb(90,104,124))
+            field<View>(a,"zoomRow").visibility=View.INVISIBLE
+            dial.visibility=View.VISIBLE; dial.drawZoom(10f,1f,10f,listOf(1f,2f,5f,10f),"10×")
+            val screen=render(root,"photo-10x-docked-${theme.name.lowercase()}")
+            assertTrue(dial.dockValueToStrip)
+            val x=dial.left+dial.width/2
+            val band=dial.bottom-ZoomDial.STRIP_HEIGHT_DP
+            val activeTextPixels=(x-25..x+25).sumOf { col -> (band+4..dial.bottom-4).count { row -> screen.getPixel(col,row)==GOLD } }
+            assertTrue("10× is visible inside the strip",activeTextPixels>50)
+            assertNotEquals(screen.getPixel(x-100,band-4),screen.getPixel(x-100,band))
+            assertNotEquals(screen.getPixel(x-100,dial.bottom-2),screen.getPixel(x-100,dial.bottom+2))
+            assertEquals(16,shutter.top-dial.bottom)
+            controller.pause().stop().destroy()
+        }
     }
     @Test fun compactVideoGridKeepsEveryLabelAndTouchTargetInside() {
         val base=Robolectric.buildActivity(Activity::class.java).setup().get()

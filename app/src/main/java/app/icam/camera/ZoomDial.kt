@@ -13,6 +13,11 @@ import kotlin.math.*
 internal class ZoomDial(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bounds = RectF()
+    var dockValueToStrip = false
+        set(value) { if(field!=value) { field=value; invalidate() } }
+
+    companion object { const val STRIP_HEIGHT_DP=28 }
+
     private var glassEdge:Shader?=null
     override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int) {
         super.onSizeChanged(w,h,oldw,oldh)
@@ -45,9 +50,11 @@ internal class ZoomDial(context: Context) : View(context) {
         val radius = width * .61f
         val cy = radius + context.dp(2)
         val displayRadius = radius - context.dp(11)
+        val stripTop=height-context.dp(STRIP_HEIGHT_DP).toFloat()
+        if(dockValueToStrip) { canvas.save(); canvas.clipRect(0f,0f,width.toFloat(),stripTop) }
         paint.color = 0xBD201E1B.toInt()
         paint.shader=glassEdge
-        canvas.drawCircle(cx, cy, radius, paint)
+        canvas.drawCircle(cx,cy,radius,paint)
         paint.shader=null
         if(glassEdge!=null) {
             paint.style=Paint.Style.STROKE; paint.strokeWidth=context.dp(1).toFloat(); paint.color=0x8AF6FAFF.toInt()
@@ -55,7 +62,7 @@ internal class ZoomDial(context: Context) : View(context) {
             paint.style=Paint.Style.FILL
         }
         val span = ln(high / low)
-        if (span < .001f) return
+        if (span < .001f) { if(dockValueToStrip) canvas.restore(); return }
         val centerLog = ln(value / low)
         fun angleAt(scale: Float) = ((ln(scale / low) - centerLog) / span * 141f)
         fun ticks(deg: Float, major: Boolean) {
@@ -91,8 +98,21 @@ internal class ZoomDial(context: Context) : View(context) {
         paint.color = GOLD
         bounds.set(cx - context.dp(2), indicatorY, cx + context.dp(2), indicatorY + context.dp(13))
         canvas.drawRoundRect(bounds, 2f, 2f, paint)
+        if(dockValueToStrip) {
+            canvas.restore()
+            // Draw a continuous strip at the wheel's base without a second translucent layer.
+            paint.color=0xBD201E1B.toInt(); paint.shader=glassEdge
+            canvas.drawRect(0f,stripTop,width.toFloat(),height.toFloat(),paint)
+            paint.shader=null; paint.color=if(glassEdge!=null) 0x78F6FAFF else 0x38FFFFFF
+            paint.strokeWidth=context.dp(1).toFloat()
+            canvas.drawLine(0f,stripTop+.5f,width.toFloat(),stripTop+.5f,paint)
+        }
+        paint.color=GOLD
         paint.textSize = 19f * font; paint.isFakeBoldText = true
-        canvas.drawText(text, cx, indicatorY + context.dp(38), paint)
+        if(dockValueToStrip) {
+            paint.textSize=min(paint.textSize,context.dp(24).toFloat())
+            canvas.drawText(text,cx,(stripTop+height)/2-(paint.ascent()+paint.descent())/2f,paint)
+        } else canvas.drawText(text,cx,indicatorY+context.dp(38),paint)
         paint.isFakeBoldText = false
     }
 }
