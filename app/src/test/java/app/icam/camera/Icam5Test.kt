@@ -53,15 +53,22 @@ class Icam5Test {
         val preview=field<View>(activity,"preview"); val shutter=field<View>(activity,"shutter"); val zoom=field<View>(activity,"zoomRow")
         hideHints(activity); preview.setBackgroundColor(Color.rgb(110,120,131))
         render(root,"photo-native"); val shutterBounds=Rect(shutter.left,shutter.top,shutter.right,shutter.bottom)
-        val zoomY=zoom.top
+        val photoZoomY=zoom.top
+        val dial=field<View>(activity,"zoomDial")
         for((mode,ratio,widthHeight) in listOf(Triple("PHOTO","NATIVE",.75f),Triple("PHOTO","SQUARE",1f),
             Triple("PHOTO","WIDE",9f/16f),Triple("PHOTO","UPRIGHT_WIDE",16f/9f),Triple("VIDEO","UPRIGHT_WIDE",16f/9f),Triple("VIDEO","STANDARD",.75f),Triple("PRO","SQUARE",1f))) {
             enumField(activity,"ratio",ratio); enumField(activity,"currentMode",mode); arrange(activity); refresh(activity)
             render(root,"${mode.lowercase()}-${ratio.lowercase()}")
             assertEquals(shutterBounds,Rect(shutter.left,shutter.top,shutter.right,shutter.bottom))
-            assertEquals(zoomY,zoom.top)
             assertTrue(preview.width>=385)
-            assertTrue(zoom.bottom+12<=shutter.top)
+            if(mode=="PHOTO") {
+                assertEquals(photoZoomY,zoom.top)
+                assertEquals(4,shutter.top-zoom.bottom)
+                assertEquals(shutter.top,dial.bottom)
+            } else {
+                assertEquals(17,shutter.top-zoom.bottom)
+                assertEquals(8,shutter.top-dial.bottom)
+            }
             assertTrue(shutter.bottom+12<=field<View>(activity,"bar").top)
             if(ratio=="WIDE") assertTrue(preview.bottom>shutter.top)
             assertTrue(abs(widthHeight-preview.width.toFloat()/preview.height)<.012f)
@@ -101,6 +108,35 @@ class Icam5Test {
         render(root,"glass-upright-landscape")
         assertEquals(400,preview.width); assertEquals(225,preview.height)
         controller.pause().stop().destroy()
+    }
+    @Test fun compactVideoGridKeepsEveryLabelAndTouchTargetInside() {
+        val base=Robolectric.buildActivity(Activity::class.java).setup().get()
+        for((theme,lang) in listOf(CamTheme.BLACK to "en",CamTheme.WHITE to "ar",CamTheme.GRAY to "fr",CamTheme.GLASS to "en")) {
+            base.camPrefs().edit().putString("appearance",theme.name).putString("language",lang).commit()
+            val controller=Robolectric.buildActivity(CameraActivity::class.java).create().start().resume().visible()
+            val a=controller.get(); val root=field<View>(a,"root"); val sheet=field<ViewGroup>(a,"sheet")
+            enumField(a,"currentMode","VIDEO")
+            val open=a.javaClass.getDeclaredMethod("showControls",Boolean::class.javaPrimitiveType).apply { isAccessible=true }
+            for((width,height) in listOf(400 to 866,340 to 720)) {
+                open.invoke(a,false); render(root,"pre-grid-$lang-$width",width,height); arrange(a)
+                open.invoke(a,true); render(root,"compact-grid-${theme.name.lowercase()}-$lang-$width",width,height)
+                assertTrue(sheet.height < width)
+                for(i in 1 until sheet.childCount) {
+                    val row=sheet.getChildAt(i) as ViewGroup
+                    for(j in 0 until row.childCount) {
+                        val cell=row.getChildAt(j) as ViewGroup
+                        assertTrue(cell.width>=48 && cell.height>=48 && cell.left>=0 && cell.right<=row.width)
+                        for(text in descendants(cell).filterIsInstance<TextView>()) {
+                            if(text.text.isEmpty()) continue
+                            assertTrue("$lang $width ${text.text}",text.top>=0 && text.bottom<=cell.height)
+                            val layout=checkNotNull(text.layout)
+                            assertTrue("$lang $width ${text.text}",layout.lineCount==1 && layout.height<=text.height && layout.getLineEnd(0)==text.text.length && layout.getLineWidth(0)<=text.width+1 && layout.getEllipsisCount(0)==0)
+                        }
+                    }
+                }
+            }
+            controller.pause().stop().destroy()
+        }
     }
     @Test fun settingsThemesLocalesAndIconPixels() {
         val base=Robolectric.buildActivity(Activity::class.java).setup().get()

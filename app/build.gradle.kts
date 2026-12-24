@@ -7,7 +7,7 @@ android {
         applicationId = "app.icam.camera"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
+        versionCode = 10
         versionName = "5.0.0"
         testInstrumentationRunner = "app.icam.camera.AmrExportRegression"
     }

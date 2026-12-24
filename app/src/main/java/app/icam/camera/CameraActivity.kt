@@ -525,13 +525,22 @@ class CameraActivity : ComponentActivity() {
         centerAt(panoCancel,edge,shutterY,u(68),u(44)); centerAt(panoDone,w-edge,shutterY,u(68),u(44))
         centerAt(gallery,directional(edge),baseline,u(48)); centerAt(flip,directional(w-edge),baseline,u(50))
         centered(bar,baseline,min(u(225),w-2*edge-u(54)),u(47))
-        val zy=zoomY
-        zoomRow.layoutParams=FrameLayout.LayoutParams(-2,u(42),Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin=zy-u(21) }
+        // In Photo, both zoom states sit against the same edge of the shutter row.
+        // Keep the view bounds clear of the shutter so it remains independently tappable.
+        val shutterTop=shutterY-u(79)/2
+        val zoomHeight=u(42)
+        val photoZoom=currentMode==Mode.PHOTO
+        val zoomTop=if(photoZoom) shutterTop-u(4)-zoomHeight else zoomY-u(21)
+        zoomRow.layoutParams=FrameLayout.LayoutParams(-2,zoomHeight,Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin=zoomTop }
         val dialWidth=w
         val dialHeight=u(124)
-        val dialBottom=shutterY-u(47)
+        val dialBottom=if(photoZoom) shutterTop else shutterY-u(47)
         place(zoomDial,(w-dialWidth)/2,dialBottom-dialHeight,dialWidth,dialHeight)
-        val sh = if(camTheme==CamTheme.GLASS) min(u(374),(h*.57f).roundToInt()) else min(u(456),(h*.62f).roundToInt())
+        val sh = when {
+            currentMode==Mode.VIDEO -> min(u(323),(h*.57f).roundToInt())
+            camTheme==CamTheme.GLASS -> min(u(374),(h*.57f).roundToInt())
+            else -> min(u(456),(h*.62f).roundToInt())
+        }
         place(sheet,u(9),h-sh-max(cutoutBottom,u(10)),w-u(18),sh)
     }
     private fun setupCamera() {
@@ -1137,16 +1146,32 @@ class CameraActivity : ComponentActivity() {
                 }
             )
         }
-        (list+if(horizon.supported && currentMode !in listOf(Mode.PANO,Mode.DOCS)) listOf(Control("LEVEL","ratio",if(levelEnabled) "On" else "Off",::toggleLevel)) else emptyList()).chunked(3).forEach { values ->
+        val rows=(list+if(horizon.supported && currentMode !in listOf(Mode.PANO,Mode.DOCS)) listOf(Control("LEVEL","ratio",if(levelEnabled) "On" else "Off",::toggleLevel)) else emptyList()).chunked(3)
+        val compact=currentMode==Mode.VIDEO
+        val compactCellWidth=(sheet.layoutParams.width-sheet.paddingLeft-sheet.paddingRight)*27/100
+        val compactIcon=min(if(camTheme==CamTheme.GLASS) 43 else 49,
+            max(28,(((sheet.layoutParams.height-dp(41))/rows.size-dp(30))/resources.displayMetrics.density).toInt()))
+        rows.forEach { values ->
             val row=LinearLayout(this).apply{gravity=Gravity.CENTER;orientation=LinearLayout.HORIZONTAL}
             sheet.addView(row,LinearLayout.LayoutParams(-1,0,1f))
             values.forEach { item ->
                 val cell=LinearLayout(this).apply{gravity=Gravity.CENTER; orientation=LinearLayout.VERTICAL; contentDescription="${word(item.label)} ${word(item.value)}".trim(); setOnClickListener{item.click()}}
-                row.addView(cell,LinearLayout.LayoutParams(0,-1,1f))
-                val icon=if(camTheme==CamTheme.GLASS) min(43,max(32,((sheet.layoutParams.height/resources.displayMetrics.density-48f)/(if(list.size+(if(horizon.supported) 1 else 0)>=10) 4 else 3)-28f).roundToInt())) else 49
+                row.addView(cell,if(compact) LinearLayout.LayoutParams(compactCellWidth,-1) else LinearLayout.LayoutParams(0,-1,1f))
+                val icon=if(compact) compactIcon else if(camTheme==CamTheme.GLASS) min(43,max(32,((sheet.layoutParams.height/resources.displayMetrics.density-48f)/(if(list.size+(if(horizon.supported) 1 else 0)>=10) 4 else 3)-28f).roundToInt())) else 49
                 cell.addView(Glyph(this,item.glyph,"",true).apply { importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO },LinearLayout.LayoutParams(dp(icon),dp(icon)))
-                cell.addView(label(item.label,10f).apply{letterSpacing=if(camRtl) 0f else .05f; maxLines=2;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},LinearLayout.LayoutParams(-1,dp(16)))
-                if(item.value.isNotEmpty()) cell.addView(label(item.value,9f,camTheme.muted).apply{importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},LinearLayout.LayoutParams(-1,dp(13)))
+                fun compactLabel(text:String,size:Int,height:Int,color:Int):TextView = label(text,size.toFloat(),color).apply {
+                    maxLines=1
+                    setAutoSizeTextTypeUniformWithConfiguration(8,size,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+                    importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    cell.addView(this,LinearLayout.LayoutParams(-1,dp(height)))
+                }
+                if(compact) {
+                    compactLabel(item.label,10,17,camTheme.text).letterSpacing=if(camRtl) 0f else .05f
+                    compactLabel(item.value,9,13,camTheme.muted)
+                } else {
+                    cell.addView(label(item.label,10f).apply{letterSpacing=if(camRtl) 0f else .05f; maxLines=2;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},LinearLayout.LayoutParams(-1,dp(16)))
+                    if(item.value.isNotEmpty()) cell.addView(label(item.value,9f,camTheme.muted).apply{importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},LinearLayout.LayoutParams(-1,dp(13)))
+                }
             }
         }
     }
