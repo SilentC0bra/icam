@@ -19,6 +19,8 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Semaphore
+import java.util.concurrent.FutureTask
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.max
@@ -35,13 +37,17 @@ internal object VideoSixtyExport {
         else -> false
     }
 
+    internal const val MAX_UNDRAINED_VIDEO_FRAMES=8L
+    internal fun roomForFrame(submitted:Long,written:Long)=submitted-written<MAX_UNDRAINED_VIDEO_FRAMES
+    internal fun audioDue(audioTimeUs:Long,originUs:Long,videoTimeUs:Long)=audioTimeUs>=0 && audioTimeUs-originUs<=videoTimeUs
+
     fun transcode(input:File,output:File) {
         check(input!=output && input.length()>0 && output.length()==0L)
         check(output.parentFile?.usableSpace?.let { it >= input.length()+16*1024*1024 }==true) { "Not enough space for a separate 60 fps file" }
         val video=MediaExtractor(); val audio=MediaExtractor()
         var decoder:MediaCodec?=null; var encoder:MediaCodec?=null; var inputSurface:Surface?=null
-        var render:FrameSurface?=null; var mux:MediaMuxer?=null
-        var muxStarted=false; var completed=false
+        var render:FrameSurface?=null; var writerThread:Thread?=null
+        var completed=false
         var outputWidth=0; var outputHeight=0; var expectedAudioMime:String?=null
         try {
             video.setDataSource(input.absolutePath); audio.setDataSource(input.absolutePath)
@@ -78,47 +84,82 @@ internal object VideoSixtyExport {
             val screen=FrameSurface(encSurface,width,height).also { render=it }
             val d=MediaCodec.createDecoderByType(mime).also { decoder=it }
             d.configure(inputFormat,screen.decoderSurface,null,0); d.start()
-            val m=MediaMuxer(output.absolutePath,MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).also { mux=it }
-            if(orientation in listOf(90,180,270)) m.setOrientationHint(orientation)
-            var newVideo=-1; var newAudio=-1
-            val out=MediaCodec.BufferInfo(); val decoded=MediaCodec.BufferInfo()
-            var encodedEnd=false; var encodedCount=0L
-            fun drain(wait:Long):Boolean {
-                var progressed=false
-                var delay=wait
-                while(!encodedEnd) {
-                    val index=e.dequeueOutputBuffer(out,delay); delay=0
-                    when {
-                        index==MediaCodec.INFO_TRY_AGAIN_LATER -> return progressed
-                        index==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                            check(!muxStarted)
-                            newVideo=m.addTrack(e.outputFormat)
-                            newAudio=audioFormat?.let(m::addTrack) ?: -1
-                            m.start(); muxStarted=true; progressed=true
-                        }
-                        index>=0 -> {
-                            if(out.size>0 && out.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG==0) {
-                                val b=checkNotNull(e.getOutputBuffer(index)); b.position(out.offset); b.limit(out.offset+out.size)
-                                m.writeSampleData(newVideo,b,out); encodedCount++
-                            }
-                            encodedEnd=out.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM!=0
-                            e.releaseOutputBuffer(index,false); progressed=true
+            val written=AtomicLong()
+            // The surface producer and codec output must progress independently. In particular a gap
+            // in the source can require many back-to-back repeats while a slow codec still owns buffers.
+            val writer=FutureTask<Long> {
+                val m=MediaMuxer(output.absolutePath,MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                var started=false
+                try {
+                    if(orientation in listOf(90,180,270)) m.setOrientationHint(orientation)
+                    var newVideo=-1; var newAudio=-1
+                    val out=MediaCodec.BufferInfo(); val sound=MediaCodec.BufferInfo()
+                    val audioBytes=audioFormat?.let { ByteBuffer.allocateDirect(256*1024) }
+                    fun audioThrough(videoPts:Long) {
+                        if(newAudio<0 || audioBytes==null) return
+                        while(audioDue(audio.sampleTime,originUs,videoPts)) {
+                            check(!Thread.currentThread().isInterrupted) { "Audio copy interrupted" }
+                            audioBytes.clear()
+                            val size=audio.readSampleData(audioBytes,0); check(size in 1..audioBytes.capacity())
+                            val flags=if(audio.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC!=0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                            sound.set(0,size,audio.sampleTime-originUs,flags)
+                            m.writeSampleData(newAudio,audioBytes,sound); audio.advance()
                         }
                     }
+                    var end=false
+                    while(!end) {
+                        check(!Thread.currentThread().isInterrupted) { "Video encoder drain interrupted" }
+                        val index=e.dequeueOutputBuffer(out,20_000L)
+                        when {
+                            index==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                                check(!started)
+                                newVideo=m.addTrack(e.outputFormat)
+                                newAudio=audioFormat?.let(m::addTrack) ?: -1
+                                m.start(); started=true
+                            }
+                            index>=0 -> {
+                                try {
+                                    if(out.size>0 && out.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG==0) {
+                                        // Keep both MP4 tracks fed in time order, not all audio at the end.
+                                        audioThrough(out.presentationTimeUs)
+                                        val b=checkNotNull(e.getOutputBuffer(index)); b.position(out.offset); b.limit(out.offset+out.size)
+                                        m.writeSampleData(newVideo,b,out); written.incrementAndGet()
+                                    }
+                                    end=out.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM!=0
+                                } finally { e.releaseOutputBuffer(index,false) }
+                            }
+                        }
+                    }
+                    check(started && written.get()>0) { "No encoded video frames" }
+                    audioThrough(Long.MAX_VALUE)
+                    m.stop(); started=false
+                    written.get()
+                } finally {
+                    if(started) runCatching { m.stop() }
+                    m.release()
                 }
-                return progressed
             }
+            writerThread=Thread(writer,"icam-60fps-drain").apply { isDaemon=true; start() }
+            val decoded=MediaCodec.BufferInfo()
             var inputEnd=false; var decodeEnd=false; var inputOrigin=-1L; var previousPts=-1L; var lastFrameDelta=33_333L
             var frame=0L; var lastProgress=System.nanoTime()
             fun repeatUntil(endUs:Long) {
                 while(timeUs(frame)<endUs) {
                     check(!Thread.currentThread().isInterrupted) { "Export interrupted" }
+                    val deadline=System.nanoTime()+15_000_000_000L
+                    while(!roomForFrame(frame,written.get())) {
+                        if(writer.isDone) writer.get()
+                        check(System.nanoTime()<deadline) { "Video encoder did not free a buffer" }
+                        Thread.sleep(3)
+                    }
+                    if(writer.isDone) writer.get()
                     screen.render((inputOrigin-originUs+timeUs(frame))*1000L)
-                    frame++; drain(0)
+                    frame++
                 }
             }
             while(!decodeEnd) {
-                var progressed=drain(0)
+                if(writer.isDone) writer.get()
+                var progressed=false
                 if(!inputEnd) {
                     val index=d.dequeueInputBuffer(0)
                     if(index>=0) {
@@ -151,28 +192,18 @@ internal object VideoSixtyExport {
             val last=previousPts-inputOrigin
             val duration=rawDuration.takeIf { it>last && it-last<=500_000L } ?: (last+lastFrameDelta)
             repeatUntil(duration)
-            e.signalEndOfInputStream(); lastProgress=System.nanoTime()
-            while(!encodedEnd) {
-                if(drain(20_000L)) lastProgress=System.nanoTime() else check(System.nanoTime()-lastProgress<15_000_000_000L) { "Video encoder stopped responding" }
-            }
-            check(muxStarted && encodedCount==frame && encodedCount>0) { "The encoder dropped frames" }
-            if(newAudio>=0) {
-                val samples=ByteBuffer.allocateDirect(256*1024)
-                while(audio.sampleTime>=0) {
-                    samples.clear()
-                    val size=audio.readSampleData(samples,0); check(size in 1..samples.capacity())
-                    val flags=if(audio.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC!=0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-                    m.writeSampleData(newAudio,samples,MediaCodec.BufferInfo().apply { set(0,size,audio.sampleTime-originUs,flags) })
-                    audio.advance()
-                }
-            }
-            m.stop(); muxStarted=false; completed=true
+            e.signalEndOfInputStream()
+            val encoded=writer.get(20,TimeUnit.SECONDS)
+            check(encoded==frame && frame>0) { "The encoder dropped frames" }
+            completed=true
         } finally {
+            writerThread?.interrupt()
             runCatching { decoder?.stop() }; runCatching { decoder?.release() }
             runCatching { render?.close() }; runCatching { inputSurface?.release() }
             runCatching { encoder?.stop() }; runCatching { encoder?.release() }
-            if(muxStarted) runCatching { mux?.stop() }; runCatching { mux?.release() }
-            runCatching { video.release() }; runCatching { audio.release() }
+            runCatching { writerThread?.join(1500) }
+            runCatching { video.release() }
+            if(writerThread?.isAlive!=true) runCatching { audio.release() }
             if(!completed) output.delete()
         }
         try { verify(output,outputWidth,outputHeight,expectedAudioMime) }
