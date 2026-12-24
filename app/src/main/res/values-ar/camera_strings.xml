@@ -1,0 +1,316 @@
+<resources>
+    <string name="cam_video_dab2f4" formatted="false">فيديو</string>
+    <string name="cam_photo_7f8353" formatted="false">صورة</string>
+    <string name="cam_portrait_2452e3" formatted="false">بورتريه</string>
+    <string name="cam_night_3737cd" formatted="false">ليلي</string>
+    <string name="cam_pano_118f23" formatted="false">بانوراما</string>
+    <string name="cam_docs_e67064" formatted="false">مستندات</string>
+    <string name="cam_pro_f3b218" formatted="false">احترافي</string>
+    <string name="cam_video_bc17c1" formatted="false">فيديو</string>
+    <string name="cam_photo_d01d90" formatted="false">صورة</string>
+    <string name="cam_portrait_92b6b1" formatted="false">بورتريه</string>
+    <string name="cam_night_1097b5" formatted="false">ليلي</string>
+    <string name="cam_panorama_434cb5" formatted="false">بانوراما</string>
+    <string name="cam_documents_687c82" formatted="false">المستندات</string>
+    <string name="cam_pro_66d0c5" formatted="false">احترافي</string>
+    <string name="cam_camera_modes_361d39" formatted="false">أوضاع التصوير</string>
+    <string name="cam_camera_mode_c2ebfe" formatted="false">وضع التصوير</string>
+    <string name="cam_settings_c7f73b" formatted="false">الإعدادات</string>
+    <string name="cam_appearance_41def7" formatted="false">المظهر</string>
+    <string name="cam_language_89b86a" formatted="false">اللغة</string>
+    <string name="cam_theme_a797e3" formatted="false">السمة</string>
+    <string name="cam_black_b406fb" formatted="false">أسود</string>
+    <string name="cam_white_37619f" formatted="false">أبيض</string>
+    <string name="cam_gray_4f9bef" formatted="false">رمادي</string>
+    <string name="cam_liquid_glass_ff85a1" formatted="false">زجاج سائل</string>
+    <string name="cam_camera_controls_e97cf5" formatted="false">أدوات الكاميرا</string>
+    <string name="cam_zoom_haptics_14df3a" formatted="false">اهتزاز الزوم</string>
+    <string name="cam_zoom_mark_vibration_023750" formatted="false">اهتزاز عند علامات الزوم</string>
+    <string name="cam_grid_701c48" formatted="false">الشبكة</string>
+    <string name="cam_horizon_level_7ec414" formatted="false">ميزان الأفق</string>
+    <string name="cam_remember_camera_mode_and_aspect_f27d0a" formatted="false">تذكّر الوضع ونسبة الأبعاد</string>
+    <string name="cam_done_e9b450" formatted="false">تم</string>
+    <string name="cam_cancel_77dfd2" formatted="false">إلغاء</string>
+    <string name="cam_edit_530164" formatted="false">تعديل</string>
+    <string name="cam_auto_c614ba" formatted="false">تلقائي</string>
+    <string name="cam_on_e0049a" formatted="false">تشغيل</string>
+    <string name="cam_off_e3de5a" formatted="false">إيقاف</string>
+    <string name="cam_reset_44c57a" formatted="false">إعادة ضبط</string>
+    <string name="cam_none_6eef66" formatted="false">لا يوجد</string>
+    <string name="cam_saved_c0ae8f" formatted="false">محفوظ</string>
+    <string name="cam_manual_4e836f" formatted="false">يدوي</string>
+    <string name="cam_optional_0c6c41" formatted="false">اختياري</string>
+    <string name="cam_finish_b74bde" formatted="false">إنهاء</string>
+    <string name="cam_discard_36fff6" formatted="false">تجاهل</string>
+    <string name="cam_keep_scanning_98d9cf" formatted="false">متابعة المسح</string>
+    <string name="cam_take_photo_7ebd5d" formatted="false">التقاط صورة</string>
+    <string name="cam_record_video_bcf2ff" formatted="false">تسجيل فيديو</string>
+    <string name="cam_stop_recording_ee0d9d" formatted="false">إيقاف التسجيل</string>
+    <string name="cam_switch_camera_481df2" formatted="false">تبديل الكاميرا</string>
+    <string name="cam_recent_captures_d9ac84" formatted="false">اللقطات الأخيرة</string>
+    <string name="cam_close_controls_134a2a" formatted="false">إغلاق الأدوات</string>
+    <string name="cam_quick_controls_b0a55d" formatted="false">الأدوات السريعة</string>
+    <string name="cam_camera_permission_is_needed_tap_here_t_b087ae" formatted="false">يلزم السماح باستعمال الكاميرا. اضغط هنا للسماح.</string>
+    <string name="cam_starting_camera_c68ef6" formatted="false">جارٍ تشغيل الكاميرا…</string>
+    <string name="cam_camera_unavailable_tap_to_retry_c46fa8" formatted="false">الكاميرا غير متاحة. اضغط للمحاولة مجددًا.</string>
+    <string name="cam_camera_stream_unavailable_tap_to_retry_a74ff0" formatted="false">معاينة الكاميرا غير متاحة. اضغط للمحاولة مجددًا.</string>
+    <string name="cam_this_mode_is_not_available_on_this_cam_88412a" formatted="false">هذا الوضع غير متاح في هذه الكاميرا.</string>
+    <string name="cam_finish_the_current_capture_before_swit_815a5e" formatted="false">أنه اللقطة الحالية قبل تبديل الوضع.</string>
+    <string name="cam_ae_af_lock_9fd085" formatted="false">قفل التركيز والتعريض</string>
+    <string name="cam_exposure_and_focus_locked_tap_to_unloc_b58c5e" formatted="false">التركيز والتعريض مقفلان. اضغط لإلغاء القفل.</string>
+    <string name="cam_close_gallery_3da207" formatted="false">إغلاق المعرض</string>
+    <string name="cam_zoom_9b3cbe" formatted="false">الزوم</string>
+    <string name="cam_zoom_s_7bcdb5">الزوم %s</string>
+    <string name="cam_zoom_1_s_current_2_s_cda5f1">الزوم %1$s، الحالي %2$s</string>
+    <string name="cam_zoom_unavailable_on_this_camera_9d7e08" formatted="false">الزوم غير متاح في هذه الكاميرا</string>
+    <string name="cam_aspect_e23719" formatted="false">الأبعاد</string>
+    <string name="cam_aspect_ratio_4e077c" formatted="false">نسبة الأبعاد</string>
+    <string name="cam_native_4fc6e7" formatted="false">أصلي</string>
+    <string name="cam_16_9_landscape_phone_upright_ddff5e" formatted="false">16:9 أفقي · الهاتف بالطول</string>
+    <string name="cam_flash_8ec65e" formatted="false">الفلاش</string>
+    <string name="cam_flash_b62482" formatted="false">الفلاش</string>
+    <string name="cam_flash_torch_f6abd2" formatted="false">الفلاش / المصباح</string>
+    <string name="cam_flash_s_28b614">الفلاش: %s</string>
+    <string name="cam_torch_s_64eade">المصباح: %s</string>
+    <string name="cam_grid_s_f76ce8">الشبكة: %s</string>
+    <string name="cam_no_flash_on_this_camera_0cea6e" formatted="false">لا يوجد فلاش في هذه الكاميرا</string>
+    <string name="cam_unable_to_change_the_torch_3108c6" formatted="false">تعذّر تغيير المصباح</string>
+    <string name="cam_torch_762a32" formatted="false">المصباح</string>
+    <string name="cam_exposure_7bccaa" formatted="false">التعريض</string>
+    <string name="cam_exposure_862ee3" formatted="false">التعريض</string>
+    <string name="cam_exposure_adjustment_unavailable_on_thi_65aaa6" formatted="false">ضبط التعريض غير متاح في هذه الكاميرا</string>
+    <string name="cam_couldn_t_lock_focus_try_a_well_lit_sub_0084c2" formatted="false">تعذّر قفل التركيز. جرّب هدفًا واضح التفاصيل ومضاءً جيدًا.</string>
+    <string name="cam_focus_and_exposure_lock_aren_t_availab_e55873" formatted="false">قفل التركيز والتعريض غير متاح هنا</string>
+    <string name="cam_focus_and_exposure_lock_aren_t_availab_a6c154" formatted="false">قفل التركيز والتعريض غير متاح في هذه الكاميرا</string>
+    <string name="cam_this_camera_couldn_t_lock_exposure_5c5086" formatted="false">تعذّر قفل التعريض في هذه الكاميرا</string>
+    <string name="cam_grid_1e68f0" formatted="false">الشبكة</string>
+    <string name="cam_level_f481cc" formatted="false">المستوى</string>
+    <string name="cam_no_motion_sensor_available_for_the_lev_f986db" formatted="false">لا يوجد مستشعر حركة لميزان الأفق</string>
+    <string name="cam_horizon_level_on_25c3b1" formatted="false">تم تشغيل ميزان الأفق</string>
+    <string name="cam_horizon_level_off_a94073" formatted="false">تم إيقاف ميزان الأفق</string>
+    <string name="cam_audio_1ab8ed" formatted="false">الصوت</string>
+    <string name="cam_microphone_permission_is_offered_when__9e3d37" formatted="false">يُطلب إذن الميكروفون عند بدء التسجيل</string>
+    <string name="cam_quality_fb7c2e" formatted="false">الجودة</string>
+    <string name="cam_video_quality_frame_rate_7a112b" formatted="false">جودة الفيديو ومعدل الإطارات</string>
+    <string name="cam_video_quality_and_frame_rate_s_f82636">جودة الفيديو ومعدل الإطارات: %s</string>
+    <string name="cam_resolution_516aae" formatted="false">الدقة</string>
+    <string name="cam_no_selectable_resolutions_on_this_came_3e6808" formatted="false">لا توجد دقات قابلة للاختيار في هذه الكاميرا.</string>
+    <string name="cam_that_resolution_is_unavailable_on_this_4aa4a7" formatted="false">هذه الدقة غير متاحة في هذه الكاميرا.</string>
+    <string name="cam_use_camera_frame_rate_12f1a8" formatted="false">استعمل معدل الكاميرا</string>
+    <string name="cam_60_fps_41dd48" formatted="false">60 إطار/ث</string>
+    <string name="cam_60_export_366efb" formatted="false">تصدير 60</string>
+    <string name="cam_native_60_fps_unavailable_8fb854" formatted="false">تصوير 60 إطار حقيقي غير متاح</string>
+    <string name="cam_this_camera_cannot_record_60_fps_with__3a7910" formatted="false">لا تستطيع هذه الكاميرا التصوير بـ60 إطارًا بهذه الإعدادات. سجّل بالمعدل المتاح، أو صدّر أيضًا نسخة منفصلة بـ60 إطارًا بتكرار الإطارات. النسخة ليست أكثر سلاسة، والأصل يبقى محفوظًا.</string>
+    <string name="cam_record_and_export_60_fps_b1f8c1" formatted="false">سجّل وصدّر بـ60 إطارًا</string>
+    <string name="cam_wait_for_the_current_60_fps_export_to__ce0f6d" formatted="false">انتظر حتى ينتهي تصدير 60 إطارًا الجاري.</string>
+    <string name="cam_original_saved_exporting_a_separate_60_07602e" formatted="false">تم حفظ الأصل. جارٍ تصدير نسخة منفصلة بـ60 إطارًا…</string>
+    <string name="cam_60_fps_copy_saved_original_kept_d82249" formatted="false">تم حفظ نسخة 60 إطارًا. الأصل محفوظ.</string>
+    <string name="cam_couldn_t_export_60_fps_the_original_is_99c2c9" formatted="false">تعذّر التصدير بـ60 إطارًا. الأصل محفوظ.</string>
+    <string name="cam_no_video_saved_wait_for_the_timer_befo_8f802c" formatted="false">لم يُحفظ الفيديو. انتظر ظهور العداد قبل الإيقاف.</string>
+    <string name="cam_can_t_create_video_file_2bf532" formatted="false">تعذّر إنشاء ملف الفيديو</string>
+    <string name="cam_video_couldn_t_be_saved_09bb49" formatted="false">تعذّر حفظ الفيديو</string>
+    <string name="cam_video_couldn_t_start_206911" formatted="false">تعذّر بدء تسجيل الفيديو</string>
+    <string name="cam_video_unavailable_d0baed" formatted="false">الفيديو غير متاح</string>
+    <string name="cam_video_preset_unavailable_using_another_aba551" formatted="false">إعداد الفيديو غير متاح. سيتم استخدام إعداد مدعوم.</string>
+    <string name="cam_video_saved_at_about_1_d_fps_2_d_fps_w_93ff34">حُفظ الفيديو بنحو %1$d إطار/ث. لم يصل إلى %2$d إطار/ث.</string>
+    <string name="cam_saved_at_1_d_2_d_3_s_wasn_t_available_caf962">حُفظ الفيديو بدقة %1$d×%2$d؛ لم يتوفر %3$s.</string>
+    <string name="cam_zoom_c66539" formatted="false">الزوم</string>
+    <string name="cam_shutter_462dff" formatted="false">الغالق</string>
+    <string name="cam_shutter_speed_32e50d" formatted="false">سرعة الغالق</string>
+    <string name="cam_white_balance_bf8e64" formatted="false">توازن الأبيض</string>
+    <string name="cam_white_balance_6933fd" formatted="false">توازن الأبيض</string>
+    <string name="cam_daylight_5aaa21" formatted="false">ضوء النهار</string>
+    <string name="cam_cloudy_44961b" formatted="false">غائم</string>
+    <string name="cam_shade_97389d" formatted="false">ظل</string>
+    <string name="cam_tungsten_c5746c" formatted="false">تنغستن</string>
+    <string name="cam_fluorescent_1941dd" formatted="false">فلورسنت</string>
+    <string name="cam_warm_fluorescent_a9e285" formatted="false">فلورسنت دافئ</string>
+    <string name="cam_twilight_6caad4" formatted="false">شفق</string>
+    <string name="cam_focus_de5b5c" formatted="false">التركيز</string>
+    <string name="cam_focus_distance_537912" formatted="false">مسافة التركيز</string>
+    <string name="cam_closest_e596de" formatted="false">الأقرب</string>
+    <string name="cam_near_fcc451" formatted="false">قريب</string>
+    <string name="cam_mid_range_a17d40" formatted="false">متوسط</string>
+    <string name="cam_far_49b2cf" formatted="false">بعيد</string>
+    <string name="cam_infinity_0219fd" formatted="false">اللانهاية</string>
+    <string name="cam_peaking_0c89f5" formatted="false">إبراز الحواف</string>
+    <string name="cam_choose_manual_focus_to_see_sharp_edges_bf4ebe" formatted="false">اختر التركيز اليدوي لرؤية الحواف الحادة.</string>
+    <string name="cam_preset_f11cab" formatted="false">إعداد مسبق</string>
+    <string name="cam_pro_preset_319e9a" formatted="false">إعداد احترافي محفوظ</string>
+    <string name="cam_save_current_settings_0eaab9" formatted="false">حفظ الإعدادات الحالية</string>
+    <string name="cam_load_saved_settings_345e98" formatted="false">تحميل الإعدادات المحفوظة</string>
+    <string name="cam_replace_saved_settings_408587" formatted="false">استبدال الإعدادات المحفوظة</string>
+    <string name="cam_pro_preset_saved_for_this_camera_6ea3ea" formatted="false">تم حفظ الإعداد الاحترافي لهذه الكاميرا.</string>
+    <string name="cam_apply_or_reset_manual_settings_before__ff612c" formatted="false">طبّق الإعدادات اليدوية أو أعد ضبطها قبل الحفظ.</string>
+    <string name="cam_some_saved_settings_are_unavailable_on_3cc556" formatted="false">بعض الإعدادات المحفوظة غير متاحة في هذه الكاميرا.</string>
+    <string name="cam_manual_settings_weren_t_confirmed_choo_ccd530" formatted="false">تعذّر تأكيد الإعدادات اليدوية. اختر «تلقائي» للمحاولة مجددًا.</string>
+    <string name="cam_manual_controls_couldn_t_be_applied_79053c" formatted="false">تعذّر تطبيق الإعدادات اليدوية</string>
+    <string name="cam_reset_the_manual_settings_before_captu_b1193a" formatted="false">أعد ضبط الإعدادات اليدوية قبل الالتقاط</string>
+    <string name="cam_format_3f6103" formatted="false">الصيغة</string>
+    <string name="cam_photo_format_e574f2" formatted="false">صيغة الصورة</string>
+    <string name="cam_auto_50c3f1" formatted="false">تلقائي</string>
+    <string name="cam_exit_pro_980862" formatted="false">الخروج من الوضع الاحترافي</string>
+    <string name="cam_modes_6fc3ca" formatted="false">الأوضاع</string>
+    <string name="cam_help_ee7929" formatted="false">مساعدة</string>
+    <string name="cam_exit_documents_59f437" formatted="false">الخروج من المستندات</string>
+    <string name="cam_exit_panorama_4b9cb2" formatted="false">الخروج من البانوراما</string>
+    <string name="cam_timer_55af73" formatted="false">المؤقت</string>
+    <string name="cam_timer_9d9cec" formatted="false">المؤقت</string>
+    <string name="cam_cancel_timer_9edc86" formatted="false">إلغاء المؤقت</string>
+    <string name="cam_3_seconds_aca351" formatted="false">3 ثوانٍ</string>
+    <string name="cam_5_seconds_76c664" formatted="false">5 ثوانٍ</string>
+    <string name="cam_10_seconds_9baf4b" formatted="false">10 ثوانٍ</string>
+    <string name="cam_styles_3ba2fc" formatted="false">الأنماط</string>
+    <string name="cam_photo_styles_f3eb56" formatted="false">أنماط الصور</string>
+    <string name="cam_original_c0a806" formatted="false">أصلي</string>
+    <string name="cam_vivid_3b2f5b" formatted="false">زاهٍ</string>
+    <string name="cam_warm_63e498" formatted="false">دافئ</string>
+    <string name="cam_cool_13cf34" formatted="false">بارد</string>
+    <string name="cam_mono_c5c553" formatted="false">أحادي اللون</string>
+    <string name="cam_burst_capture_62945d" formatted="false">التصوير المتتابع</string>
+    <string name="cam_burst_1_d_of_2_d_photos_saved_ad8f47">التصوير المتتابع: حُفظت %1$d من %2$d صور</string>
+    <string name="cam_couldn_t_save_a_burst_photo_3d7512" formatted="false">تعذّر حفظ صورة من الدفعة</string>
+    <string name="cam_burst_stopped_d_photos_saved_in_recent_36dcef">توقف التصوير المتتابع. حُفظت %d صور في اللقطات الأخيرة.</string>
+    <string name="cam_d_burst_photos_saved_some_used_origina_679336">حُفظت %d صور من الدفعة، بعضها بالألوان الأصلية.</string>
+    <string name="cam_d_photos_saved_in_one_burst_e97345">حُفظت %d صور في دفعة واحدة</string>
+    <string name="cam_can_t_create_photo_file_e607e8" formatted="false">تعذّر إنشاء ملف الصورة</string>
+    <string name="cam_can_t_create_photo_files_591e70" formatted="false">تعذّر إنشاء ملفات الصورة</string>
+    <string name="cam_photo_couldn_t_be_captured_531b94" formatted="false">تعذّر التقاط الصورة</string>
+    <string name="cam_photo_couldn_t_be_saved_check_storage__0e3e5a" formatted="false">تعذّر حفظ الصورة. تحقّق من مساحة التخزين وحاول مجددًا.</string>
+    <string name="cam_capture_couldn_t_be_saved_d9e8fa" formatted="false">تعذّر حفظ اللقطة</string>
+    <string name="cam_saved_in_recent_captures_532073" formatted="false">تم الحفظ في اللقطات الأخيرة</string>
+    <string name="cam_saved_original_not_enough_memory_to_ap_ef1fb6" formatted="false">حُفظ الأصل. لا توجد ذاكرة كافية لتطبيق النمط بالدقة الكاملة.</string>
+    <string name="cam_raw_jpeg_capture_timed_out_no_files_we_c7fedb" formatted="false">انتهت مهلة التقاط RAW + JPEG. لم يُحفظ أي ملف.</string>
+    <string name="cam_raw_jpeg_saved_in_recent_captures_375a3a" formatted="false">تم حفظ RAW + JPEG في اللقطات الأخيرة</string>
+    <string name="cam_no_captures_yet_8fd04c" formatted="false">لا توجد لقطات بعد</string>
+    <string name="cam_adjustable_blur_people_df399b" formatted="false">تمويه قابل للتعديل (للأشخاص)</string>
+    <string name="cam_adjustable_blur_for_people_tap_for_pho_bc09ac" formatted="false">تمويه قابل للتعديل للأشخاص • اضغط لتأثير الهاتف</string>
+    <string name="cam_adjustable_blur_for_people_after_captu_7e6466" formatted="false">تمويه قابل للتعديل للأشخاص • بعد الالتقاط</string>
+    <string name="cam_phone_effect_fixed_strength_3e4742" formatted="false">تأثير الهاتف (شدة ثابتة)</string>
+    <string name="cam_phone_effect_fixed_tap_for_adjustable__085b6a" formatted="false">تأثير الهاتف ثابت • اضغط لضبط التمويه</string>
+    <string name="cam_phone_effect_fixed_blur_d3751a" formatted="false">تأثير الهاتف • تمويه ثابت</string>
+    <string name="cam_portrait_processing_222250" formatted="false">معالجة البورتريه</string>
+    <string name="cam_using_on_device_portrait_for_people_on_33fc9a" formatted="false">سيُستخدم بورتريه محلي للأشخاص بهذه الكاميرا</string>
+    <string name="cam_preparing_portrait_7fd7a7" formatted="false">جارٍ تجهيز البورتريه…</string>
+    <string name="cam_move_the_slider_to_compare_the_backgro_4098a1" formatted="false">حرّك المؤشر لمقارنة الخلفية.</string>
+    <string name="cam_preview_couldn_t_apply_that_amount_try_ba2f41" formatted="false">تعذّر تطبيق هذه الشدة في المعاينة. خفّفها أو احفظ من دون تمويه.</string>
+    <string name="cam_preview_unavailable_you_can_retake_or__b8003d" formatted="false">المعاينة غير متاحة. يمكنك إعادة التصوير أو الحفظ من دون تمويه.</string>
+    <string name="cam_couldn_t_save_with_blur_try_again_lowe_ce44ad" formatted="false">تعذّر الحفظ مع التمويه. حاول مجددًا أو خفّف الشدة أو أوقف التمويه.</string>
+    <string name="cam_no_person_detected_you_can_save_withou_da54dd" formatted="false">لم يُكتشف شخص. يمكنك الحفظ من دون تمويه.</string>
+    <string name="cam_not_enough_background_in_the_frame_you_0f6db3" formatted="false">الخلفية غير كافية داخل الإطار. يمكنك الحفظ من دون تمويه.</string>
+    <string name="cam_not_enough_memory_for_full_resolution__92b1b3" formatted="false">الذاكرة غير كافية للتمويه بالدقة الكاملة. يمكنك الحفظ من دون تمويه.</string>
+    <string name="cam_portrait_blur_isn_t_available_for_this_1d7915" formatted="false">تمويه البورتريه غير متاح لهذه الصورة. يمكنك الحفظ من دون تمويه.</string>
+    <string name="cam_finding_the_person_in_the_photo_e56a31" formatted="false">جارٍ البحث عن الشخص في الصورة…</string>
+    <string name="cam_captured_portrait_preview_e0e6a2" formatted="false">معاينة صورة البورتريه</string>
+    <string name="cam_review_before_saving_6f92b7" formatted="false">راجع الصورة قبل الحفظ</string>
+    <string name="cam_background_blur_392dcc" formatted="false">تمويه الخلفية</string>
+    <string name="cam_background_blur_strength_c65be7" formatted="false">شدة تمويه الخلفية</string>
+    <string name="cam_strong_cf8468" formatted="false">قوي</string>
+    <string name="cam_retake_164573" formatted="false">إعادة التصوير</string>
+    <string name="cam_save_photo_9badd7" formatted="false">حفظ الصورة</string>
+    <string name="cam_saving_full_resolution_photo_b03cc2" formatted="false">جارٍ حفظ الصورة بالدقة الكاملة…</string>
+    <string name="cam_portrait_saved_8768b6" formatted="false">تم حفظ البورتريه</string>
+    <string name="cam_portrait_saved_in_recent_captures_d89343" formatted="false">حُفظ البورتريه في اللقطات الأخيرة</string>
+    <string name="cam_portrait_saved_without_the_selected_co_46d380" formatted="false">تم حفظ البورتريه من دون النمط اللوني المختار.</string>
+    <string name="cam_portrait_preview_failed_3f62d0" formatted="false">تعذّرت معاينة البورتريه</string>
+    <string name="cam_documents_photograph_the_whole_page_a76b87" formatted="false">المستندات • صوّر الصفحة كاملة</string>
+    <string name="cam_scan_to_pdf_a17efd" formatted="false">المسح إلى PDF</string>
+    <string name="cam_photograph_a_page_then_drag_its_four_c_5b1c41" formatted="false">صوّر الصفحة ثم اسحب زواياها الأربع. أضف صفحات أخرى أو صدّر PDF.</string>
+    <string name="cam_capture_document_page_48aece" formatted="false">التقاط صفحة مستند</string>
+    <string name="cam_can_t_create_scan_file_439e02" formatted="false">تعذّر إنشاء ملف المسح</string>
+    <string name="cam_couldn_t_photograph_the_page_6f6c9b" formatted="false">تعذّر تصوير الصفحة</string>
+    <string name="cam_opening_page_30b880" formatted="false">جارٍ فتح الصفحة…</string>
+    <string name="cam_opening_camera_photo_c2ad89" formatted="false">جارٍ فتح الصورة…</string>
+    <string name="cam_adjust_page_eac33f" formatted="false">ضبط الصفحة</string>
+    <string name="cam_drag_the_four_corners_onto_the_edges_o_febb00" formatted="false">اسحب الزوايا الأربع إلى أطراف الصفحة.</string>
+    <string name="cam_page_boundary_drag_all_four_handles_on_53e84f" formatted="false">حدود الصفحة. اسحب المقابض الأربعة إلى زوايا الصفحة.</string>
+    <string name="cam_reset_corners_176afc" formatted="false">إعادة ضبط الزوايا</string>
+    <string name="cam_corners_reset_24653a" formatted="false">تمت إعادة ضبط الزوايا</string>
+    <string name="cam_straightening_page_340f15" formatted="false">جارٍ تسوية الصفحة…</string>
+    <string name="cam_couldn_t_straighten_this_page_adjust_t_dce3a7" formatted="false">تعذّرت تسوية الصفحة. اضبط الزوايا أو أعد التصوير.</string>
+    <string name="cam_couldn_t_open_this_page_retake_the_pho_58331d" formatted="false">تعذّر فتح الصفحة. أعد التصوير.</string>
+    <string name="cam_add_page_03d2d3" formatted="false">إضافة الصفحة</string>
+    <string name="cam_page_added_5d9903" formatted="false">تمت إضافة الصفحة</string>
+    <string name="cam_page_d_added_45e127">تمت إضافة الصفحة %d</string>
+    <string name="cam_d_pages_export_pdf_to_finish_f8b3c4">%d صفحات • صدّر PDF للإنهاء</string>
+    <string name="cam_d_pages_add_another_or_export_pdf_bdbf8c">%d صفحات • أضف صفحة أو صدّر PDF</string>
+    <string name="cam_discard_this_scan_f2a5c9" formatted="false">تجاهل هذا المسح؟</string>
+    <string name="cam_the_pages_in_this_scan_haven_t_been_sa_7d04ec" formatted="false">لم تُحفظ صفحات هذا المسح بصيغة PDF.</string>
+    <string name="cam_preparing_your_pdf_d54dd3" formatted="false">جارٍ تجهيز PDF…</string>
+    <string name="cam_export_pdf_3dd7d5" formatted="false">تصدير PDF</string>
+    <string name="cam_no_pdf_file_picker_is_available_f69020" formatted="false">لا توجد أداة لاختيار ملف PDF</string>
+    <string name="cam_couldn_t_prepare_the_pdf_your_pages_ar_4da209" formatted="false">تعذّر تجهيز PDF. صفحاتك ما زالت هنا.</string>
+    <string name="cam_couldn_t_save_pdf_there_your_pages_are_d0b7f4" formatted="false">تعذّر حفظ PDF في هذا المكان. صفحاتك ما زالت هنا.</string>
+    <string name="cam_document_pdf_saved_d42d78" formatted="false">تم حفظ المستند بصيغة PDF</string>
+    <string name="cam_sweep_horizontally_edfc68" formatted="false">تحرّك أفقيًا</string>
+    <string name="cam_hold_upright_take_overlapping_shots_th_8e1477" formatted="false">أمسك الهاتف بالطول. التقط صورًا متداخلة ثم اضغط «إنهاء».</string>
+    <string name="cam_hold_the_phone_upright_to_capture_a_pa_f1a25d" formatted="false">أمسك الهاتف بالطول لالتقاط إطار بانوراما</string>
+    <string name="cam_start_panorama_e83f11" formatted="false">بدء البانوراما</string>
+    <string name="cam_start_panorama_hold_the_phone_upright_e5a779" formatted="false">ابدأ البانوراما • أمسك الهاتف بالطول</string>
+    <string name="cam_add_panorama_frame_d6b107" formatted="false">إضافة إطار إلى البانوراما</string>
+    <string name="cam_aligning_panorama_53c86c" formatted="false">جارٍ محاذاة البانوراما…</string>
+    <string name="cam_d_frames_finish_to_save_d09a35">%d إطارات • اضغط «إنهاء» للحفظ</string>
+    <string name="cam_d_frames_turn_slowly_in_one_direction__479468">%d إطارات • تحرّك ببطء في اتجاه واحد. أبقِ نصف المشهد السابق تقريبًا.</string>
+    <string name="cam_can_t_create_panorama_frame_be2337" formatted="false">تعذّر إنشاء إطار البانوراما</string>
+    <string name="cam_couldn_t_capture_this_frame_try_again_737779" formatted="false">تعذّر التقاط هذا الإطار. حاول مجددًا.</string>
+    <string name="cam_try_another_frame_043a09" formatted="false">جرّب إطارًا آخر</string>
+    <string name="cam_panorama_isn_t_available_on_this_camer_0c5a39" formatted="false">البانوراما غير متاحة في هذه الكاميرا</string>
+    <string name="cam_panorama_saved_0323fc" formatted="false">تم حفظ البانوراما</string>
+    <string name="cam_panorama_saved_in_recent_captures_1f72cd" formatted="false">تم حفظ البانوراما في اللقطات الأخيرة</string>
+    <string name="cam_panorama_couldn_t_be_saved_5c1b44" formatted="false">تعذّر حفظ البانوراما</string>
+    <string name="cam_couldn_t_match_the_overlap_hold_level__8b8b34" formatted="false">تعذّرت مطابقة التداخل. حافظ على المستوى واترك نصف اللقطة السابقة ظاهرًا تقريبًا.</string>
+    <string name="cam_image_couldn_t_be_read_09f623" formatted="false">تعذّرت قراءة الصورة</string>
+    <string name="cam_keep_the_camera_level_and_try_that_fra_7e4747" formatted="false">حافظ على مستوى الكاميرا وأعد التقاط الإطار</string>
+    <string name="cam_keep_your_phone_upright_during_the_swe_a2b97b" formatted="false">أبقِ الهاتف بالطول أثناء التحريك</string>
+    <string name="cam_newer_56b079" formatted="false">أحدث</string>
+    <string name="cam_older_63f34d" formatted="false">أقدم</string>
+    <string name="cam_share_09ca55" formatted="false">مشاركة</string>
+    <string name="cam_share_capture_f2cff1" formatted="false">مشاركة اللقطة</string>
+    <string name="cam_share_photo_69f7b7" formatted="false">مشاركة الصورة</string>
+    <string name="cam_share_original_506d6b" formatted="false">مشاركة الأصل</string>
+    <string name="cam_share_jpeg_copy_without_location_9ef75f" formatted="false">مشاركة نسخة JPEG بلا موقع</string>
+    <string name="cam_couldn_t_make_a_location_free_copy_not_ae9d4b" formatted="false">تعذّر إنشاء نسخة بلا موقع. لم تتم مشاركة شيء.</string>
+    <string name="cam_can_t_share_this_capture_070c1a" formatted="false">تعذّرت مشاركة هذه اللقطة</string>
+    <string name="cam_delete_f6fdbe" formatted="false">حذف</string>
+    <string name="cam_delete_photo_8006a1" formatted="false">حذف الصورة؟</string>
+    <string name="cam_delete_this_photo_0eeedf" formatted="false">حذف هذه الصورة</string>
+    <string name="cam_delete_this_photo_from_your_device_thi_97f671" formatted="false">تحذف هذه الصورة من جهازك؟ لا يمكن التراجع.</string>
+    <string name="cam_delete_this_photo_s_jpeg_and_raw_files_752fd1" formatted="false">تحذف ملفي JPEG وRAW من جهازك؟ لا يمكن التراجع.</string>
+    <string name="cam_the_selected_photo_couldn_t_be_fully_d_4201f8" formatted="false">تعذّر حذف الصورة المحددة بالكامل.</string>
+    <string name="cam_photo_unavailable_9b5934" formatted="false">الصورة غير متاحة</string>
+    <string name="cam_burst_9ce5d0" formatted="false">دفعة</string>
+    <string name="cam_burst_review_ccf9ec" formatted="false">مراجعة الدفعة</string>
+    <string name="cam_d_photos_open_to_review_b4b294">%d صور · افتح للمراجعة</string>
+    <string name="cam_photo_d_21c507">الصورة %d</string>
+    <string name="cam_photo_1_d_of_2_d_3_d_selected_f79de8">الصورة %1$d من %2$d · المحددة: %3$d</string>
+    <string name="cam_select_859822" formatted="false">تحديد</string>
+    <string name="cam_selected_b0ecd4" formatted="false">✓ محددة</string>
+    <string name="cam_deselect_this_burst_photo_3b4842" formatted="false">إلغاء تحديد هذه الصورة</string>
+    <string name="cam_select_this_burst_photo_70286d" formatted="false">تحديد هذه الصورة من الدفعة</string>
+    <string name="cam_open_burst_2db2d6" formatted="false">فتح الدفعة</string>
+    <string name="cam_burst_unavailable_73783f" formatted="false">الدفعة غير متاحة</string>
+    <string name="cam_keep_all_cbfb83" formatted="false">الاحتفاظ بالكل</string>
+    <string name="cam_all_burst_photos_kept_ba8894" formatted="false">تم الاحتفاظ بجميع صور الدفعة</string>
+    <string name="cam_keep_selected_6722c5" formatted="false">الاحتفاظ بالمحدد</string>
+    <string name="cam_keep_selected_photos_3794a4" formatted="false">الاحتفاظ بالصور المحددة؟</string>
+    <string name="cam_keep_1_d_and_permanently_delete_2_d_ot_cdc6bc">الاحتفاظ بـ%1$d وحذف %2$d صور أخرى نهائيًا؟</string>
+    <string name="cam_couldn_t_remove_all_unselected_photos__98dc52" formatted="false">تعذّر حذف جميع الصور غير المحددة. راجع الدفعة مجددًا.</string>
+    <string name="cam_delete_burst_107009" formatted="false">حذف الدفعة</string>
+    <string name="cam_delete_this_burst_9c9890" formatted="false">حذف هذه الدفعة؟</string>
+    <string name="cam_delete_this_entire_burst_d7ed06" formatted="false">حذف هذه الدفعة بالكامل</string>
+    <string name="cam_permanently_delete_d_photos_in_this_bu_21b237">حذف %d صور في هذه الدفعة نهائيًا؟ لن تتأثر اللقطات الأخرى.</string>
+    <string name="cam_burst_deleted_316421" formatted="false">تم حذف الدفعة</string>
+    <string name="cam_couldn_t_delete_the_whole_burst_review_d16b9f" formatted="false">تعذّر حذف الدفعة بالكامل. راجع الصور المتبقية.</string>
+    <string name="cam_compare_8d105c" formatted="false">مقارنة</string>
+    <string name="cam_compare_burst_photos_561289" formatted="false">مقارنة صور الدفعة</string>
+    <string name="cam_compare_selected_photos_fed7b1" formatted="false">مقارنة الصور المحددة</string>
+    <string name="cam_select_two_photos_to_compare_959ca3" formatted="false">حدّد صورتين للمقارنة</string>
+    <string name="cam_pinch_to_zoom_drag_to_move_both_photos_a7e93c" formatted="false">قرّب بإصبعين واسحب للتحريك. الصورتان بنفس التكبير والموضع.</string>
+    <string name="cam_reset_zoom_e57379" formatted="false">إعادة ضبط الزوم</string>
+    <string name="cam_couldn_t_open_both_photos_3d04d7" formatted="false">تعذّر فتح الصورتين.</string>
+    <string name="cam_saving_369c53" formatted="false">جارٍ الحفظ</string>
+    <string name="cam_d_percent_6b39e3">%d بالمئة</string>
+    <string name="cam_jpeg_quality_100_0592cc" formatted="false">جودة JPEG ‏100</string>
+    <string name="cam_jpeg_quality_100_1_d_2_d_camera_stream_7f897f">جودة JPEG ‏100 · دقة بث الكاميرا %1$d × %2$d</string>
+    <string name="cam_60_fps_copy_61b475" formatted="false">نسخة 60 إطارًا</string>
+</resources>

@@ -4,11 +4,12 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-feature android:name="android.hardware.camera.any" android:required="true" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
-    <application android:theme="@style/AppTheme" android:label="icam" android:icon="@drawable/ic_camera" android:allowBackup="false" android:supportsRtl="false">
+    <application android:theme="@style/AppTheme" android:label="icam" android:icon="@mipmap/icam_launcher" android:allowBackup="false" android:supportsRtl="true">
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.media" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/media_paths" />
         </provider>
-        <activity android:name=".CameraActivity" android:screenOrientation="portrait" android:configChanges="orientation|screenSize" android:exported="true">
+        <activity android:name=".CameraActivity" android:screenOrientation="portrait" android:configChanges="orientation|screenSize" android:exported="true" android:launchMode="singleTop">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>
     </application>

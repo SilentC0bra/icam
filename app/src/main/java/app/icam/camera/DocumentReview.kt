@@ -15,25 +15,26 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 internal class DocumentReview(context:Context,onAdd:(FloatArray)->Unit,onRetake:()->Unit):FrameLayout(context) {
-    private val amber=0xFFFFD56C.toInt()
+    private val palette=context.camTheme
+    private val amber=palette.accent
     private val corners=Corners(context)
-    private val status=label("Opening camera photo…",14f,0xFFCBCBD0.toInt())
+    private val status=label("Opening camera photo…",14f,palette.muted)
     private val add=button("Add page",true) { onAdd(corners.selection.copyOf()) }
     private val reset=button("Reset corners",false) { corners.reset() }
     private val retake=button("Retake",false,onRetake)
     init {
-        setBackgroundColor(0xFF080809.toInt()); isClickable=true; isFocusable=true
+        background=palette.backdrop(); isClickable=true; isFocusable=true
         addView(LinearLayout(context).apply {
             orientation=LinearLayout.VERTICAL
             addView(LinearLayout(context).apply {
                 orientation=LinearLayout.VERTICAL; setPadding(dp(19),dp(12),dp(19),dp(10))
-                addView(label("Adjust page",24f,Color.WHITE,true))
+                addView(label("Adjust page",24f,palette.text,true))
                 status.accessibilityLiveRegion=ACCESSIBILITY_LIVE_REGION_POLITE
                 addView(status)
             },LinearLayout.LayoutParams(-1,-2))
             addView(corners,LinearLayout.LayoutParams(-1,0,1f))
             addView(LinearLayout(context).apply {
-                setBackgroundColor(0xFF19191D.toInt()); setPadding(dp(16),dp(8),dp(16),dp(12))
+                setBackgroundColor(palette.plate); setPadding(dp(16),dp(8),dp(16),dp(12))
                 orientation=LinearLayout.VERTICAL
                 addView(reset,LinearLayout.LayoutParams(-1,dp(44)).apply { bottomMargin=dp(8) })
                 addView(LinearLayout(context).apply {
@@ -47,18 +48,18 @@ internal class DocumentReview(context:Context,onAdd:(FloatArray)->Unit,onRetake:
     fun setSafePadding(top:Int,bottom:Int) { setPadding(0,top,0,bottom) }
     fun showPage(image:Bitmap) { corners.show(image); update("Drag the four corners onto the edges of the page.",true) }
     fun update(text:String,ready:Boolean,writing:Boolean=false) {
-        corners.isEnabled=ready; status.text=text
+        corners.isEnabled=ready; status.text=context.word(text)
         add.isEnabled=ready; add.alpha=if(ready) 1f else .45f
         reset.isEnabled=ready; reset.alpha=add.alpha
         retake.isEnabled=!writing; retake.alpha=if(writing) .45f else 1f
     }
     private fun label(name:String,size:Float,color:Int,bold:Boolean=false)=TextView(context).apply {
-        text=name; textSize=size; setTextColor(color)
+        text=context.word(name); textSize=size; setTextColor(color)
         if(bold) setTypeface(Typeface.DEFAULT,Typeface.BOLD)
     }
-    private fun button(name:String,primary:Boolean,click:()->Unit)=label(name,14f,if(primary) 0xFF16130A.toInt() else Color.WHITE,true).apply {
+    private fun button(name:String,primary:Boolean,click:()->Unit)=label(name,14f,if(primary) (if(palette==CamTheme.WHITE) WHITE else 0xFF16130A.toInt()) else palette.text,true).apply {
         gravity=Gravity.CENTER
-        background=GradientDrawable().apply { setColor(if(primary) amber else 0xFF303037.toInt()); cornerRadius=dp(13).toFloat() }
+        background=GradientDrawable().apply { setColor(if(primary) amber else palette.plate); cornerRadius=dp(13).toFloat() }
         setOnClickListener { click() }; isFocusable=true
     }
     private fun dp(n:Int)=(n*resources.displayMetrics.density).roundToInt()
@@ -74,9 +75,9 @@ internal class DocumentReview(context:Context,onAdd:(FloatArray)->Unit,onRetake:
         private var dragY=0f
         private val density=resources.displayMetrics.density
         private val tint=0xFFFFD56C.toInt()
-        init { contentDescription="Page boundary. Drag all four handles onto the page corners."; isFocusable=true }
+        init { contentDescription=context.word("Page boundary. Drag all four handles onto the page corners."); isFocusable=true }
         fun show(image:Bitmap) { photo=image; invalidate() }
-        fun reset() { selection=DocumentScan.initialCorners(); invalidate(); announceForAccessibility("Corners reset") }
+        fun reset() { selection=DocumentScan.initialCorners(); invalidate(); announceForAccessibility(context.word("Corners reset")) }
         override fun onInitializeAccessibilityNodeInfo(node:AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(node)
             node.className=View::class.java.name

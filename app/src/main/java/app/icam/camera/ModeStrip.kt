@@ -22,8 +22,10 @@ import kotlin.math.sign
 
 /** Positions labels continuously in mode units, and changes the camera only after snapping. */
 internal class ModeStrip(context: Context, private val selected: (String) -> Boolean) : FrameLayout(context) {
+    private val direction=if(context.camRtl) -1f else 1f
+    private val palette=context.camTheme
     private val capsule=View(context).apply {
-        background=pill(0xA1615D48.toInt(),context.dp(22).toFloat(),0x38FFFFFF)
+        background=palette.surface(context,22,true)
         importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val config=ViewConfiguration.get(context)
@@ -43,10 +45,10 @@ internal class ModeStrip(context: Context, private val selected: (String) -> Boo
     private val step get()=max(1f,(width-context.dp(6))/3f)
 
     init {
-        background=pill(0x99272623.toInt(),context.dp(28).toFloat(),0x26FFFFFF)
+        background=palette.surface(context,27)
         clipChildren=true; clipToOutline=true; outlineProvider=android.view.ViewOutlineProvider.BACKGROUND
         isFocusable=true; setWillNotDraw(false)
-        contentDescription="Camera modes"
+        contentDescription=context.word("Camera modes")
         addView(capsule)
     }
 
@@ -57,9 +59,9 @@ internal class ModeStrip(context: Context, private val selected: (String) -> Boo
             if(keys!=newKeys) {
                 labels.forEach(::removeView); labels.clear(); keys=newKeys.toList()
                 keys.forEachIndexed { i,key ->
-                    val label=context.label(key,if(key=="PORTRAIT") 9f else 11f).apply {
+                    val label=context.label(key,if(key in listOf("PORTRAIT","DOCS","NIGHT")) 9f else 11f).apply {
                         maxLines=1; letterSpacing=.055f
-                        contentDescription=if(key=="PANO") "Panorama" else key.lowercase().replaceFirstChar { it.uppercase() }
+                        contentDescription=context.word(if(key=="PANO") "Panorama" else key)
                         isFocusable=true
                         setOnClickListener { if(allowed) snap(i,true) }
                     }
@@ -105,13 +107,13 @@ internal class ModeStrip(context: Context, private val selected: (String) -> Boo
         labels.forEachIndexed { i,v ->
             val delta=i-position
             val proximity=(1f-abs(delta)).coerceIn(0f,1f)
-            v.translationX=delta*step
+            v.translationX=delta*step*direction
             v.scaleX=.93f+.075f*proximity; v.scaleY=v.scaleX
             v.alpha=(1f-max(0f,abs(delta)-.96f)*.34f).coerceIn(.35f,1f)
             val accessible=abs(delta)<=1.1f
             if(v.importantForAccessibility!=(if(accessible) IMPORTANT_FOR_ACCESSIBILITY_YES else IMPORTANT_FOR_ACCESSIBILITY_NO))
                 v.importantForAccessibility=if(accessible) IMPORTANT_FOR_ACCESSIBILITY_YES else IMPORTANT_FOR_ACCESSIBILITY_NO
-            val color=mix(WHITE,GOLD,proximity)
+            val color=mix(palette.text,palette.accent,proximity)
             if(v.currentTextColor!=color) v.setTextColor(color)
         }
         lastFrame=position
@@ -158,11 +160,11 @@ internal class ModeStrip(context: Context, private val selected: (String) -> Boo
                     velocity?.addMovement(event)
                     velocity?.computeCurrentVelocity(1000,config.scaledMaximumFlingVelocity.toFloat())
                     val pxs=velocity?.getXVelocity(pointer) ?: 0f
-                    val projection=if(abs(pxs)>=config.scaledMinimumFlingVelocity) (-pxs*.10f/step).coerceIn(-.85f,.85f) else 0f
+                    val projection=if(abs(pxs)>=config.scaledMinimumFlingVelocity) (-pxs*.10f/step*direction).coerceIn(-.85f,.85f) else 0f
                     val next=(position+projection).roundToInt().coerceIn(keys.indices)
                     stopTouch(); snap(next,true)
                 } else {
-                    val index=(position+(event.x-width/2f)/step).roundToInt().coerceIn(keys.indices)
+                    val index=(position+(event.x-width/2f)/step*direction).roundToInt().coerceIn(keys.indices)
                     stopTouch(); performClick(); snap(index,true)
                 }
             }
@@ -181,7 +183,7 @@ internal class ModeStrip(context: Context, private val selected: (String) -> Boo
         val at=event.findPointerIndex(pointer)
         if(at<0) return
         velocity?.addMovement(event)
-        val raw=dragStart-(event.getX(at)-downX)/step
+        val raw=dragStart-(event.getX(at)-downX)/step*direction
         val edge=raw.coerceIn(0f,keys.lastIndex.toFloat())
         position=edge+((raw-edge)*.24f).coerceIn(-.24f,.24f)
         updatePositions()
@@ -222,7 +224,7 @@ internal class ModeStrip(context: Context, private val selected: (String) -> Boo
     }
     override fun onKeyDown(code:Int,event:KeyEvent):Boolean {
         if(allowed&&code in listOf(KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT)) {
-            stepBy(if(code==KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1); return true
+            stepBy(if((code==KeyEvent.KEYCODE_DPAD_LEFT)==(direction>0)) -1 else 1); return true
         }
         return super.onKeyDown(code,event)
     }

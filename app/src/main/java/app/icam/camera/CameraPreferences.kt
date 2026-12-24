@@ -1,0 +1,107 @@
+package app.icam.camera
+
+import android.app.Dialog
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.LocaleList
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import java.util.Locale
+
+internal fun Context.camPrefs() = getSharedPreferences("CameraActivity",Context.MODE_PRIVATE)
+internal enum class CamTheme(val title:String, val background:Int, val text:Int, val muted:Int, val accent:Int, val plate:Int, val outline:Int) {
+    BLACK("Black",0xFF101012.toInt(),app.icam.camera.WHITE,0xFFB9B9C1.toInt(),GOLD,0xFF26262B.toInt(),0xFF484850.toInt()),
+    WHITE("White",0xFFF7F6F5.toInt(),0xFF15151C.toInt(),0xFF494951.toInt(),0xFF6E5000.toInt(),0xFFE9E8ED.toInt(),0xFFCDCCD5.toInt()),
+    GRAY("Gray",0xFF38393F.toInt(),app.icam.camera.WHITE,0xFFD8D8DD.toInt(),GOLD,0xFF50515A.toInt(),0xFF6D6E79.toInt()),
+    GLASS("Liquid Glass",0xFF191C29.toInt(),app.icam.camera.WHITE,0xFFD4D7E2.toInt(),0xFFFFE28B.toInt(),0xD1374053.toInt(),0x8BB7C4E6.toInt());
+
+    fun backdrop() = if(this==GLASS) GradientDrawable(GradientDrawable.Orientation.TL_BR,
+        intArrayOf(0xFF263247.toInt(),background,0xFF342B43.toInt())) else android.graphics.drawable.ColorDrawable(background)
+    fun surface(context:Context,radius:Int=24,highlight:Boolean=false):GradientDrawable {
+        val g=if(this==GLASS) GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            if(highlight) intArrayOf(0xD15B6982.toInt(),0xD14D405B.toInt()) else intArrayOf(0xCB46546B.toInt(),0xD32D3246.toInt()))
+            else GradientDrawable().apply { setColor(if(highlight) blend(plate,accent,.16f) else plate) }
+        g.cornerRadius=context.dp(radius).toFloat()
+        g.setStroke(context.dp(1),outline)
+        return g
+    }
+    private fun blend(a:Int,b:Int,t:Float)=Color.rgb((Color.red(a)*(1-t)+Color.red(b)*t).toInt(),
+        (Color.green(a)*(1-t)+Color.green(b)*t).toInt(),(Color.blue(a)*(1-t)+Color.blue(b)*t).toInt())
+}
+internal val Context.camTheme get() = runCatching { CamTheme.valueOf(camPrefs().getString("appearance",null).orEmpty()) }.getOrDefault(CamTheme.BLACK)
+internal val Context.camLanguage get() = camPrefs().getString("language","en")?.takeIf { it in listOf("ar","en","fr") } ?: "en"
+internal val Context.camRtl get() = camLanguage=="ar"
+internal fun Context.cameraLocaleContext():Context {
+    val locale=Locale.forLanguageTag(camLanguage)
+    return createConfigurationContext(Configuration(resources.configuration).apply { setLocales(LocaleList(locale)); setLayoutDirection(locale) })
+}
+internal fun Context.word(key:String,vararg args:Any):String {
+    if(key.isEmpty()) return key
+    val id=CameraStrings.ids[key]
+    val raw=if(id==null || camLanguage=="en") key else resources.getString(id)
+    return if(args.isEmpty()) raw else String.format(Locale.forLanguageTag(camLanguage),raw,*args)
+}
+
+@Suppress("UseSwitchCompatOrMaterialCode")
+internal fun CameraActivity.showCameraSettings(changed:()->Unit, restart:()->Unit) {
+    val palette=camTheme
+    val prefs=camPrefs()
+    val dialog=Dialog(this,if(palette==CamTheme.WHITE) android.R.style.Theme_Material_Light_NoActionBar else android.R.style.Theme_Material_NoActionBar)
+    val settings=LinearLayout(this).apply {
+        orientation=LinearLayout.VERTICAL
+        layoutDirection=if(camRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        setPadding(dp(20),dp(18),dp(20),dp(16))
+    }
+    fun title(text:String,size:Float)=label(text,size,palette.text).apply { gravity=Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(12),0,dp(12),0) }
+    val toolbar=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
+    toolbar.addView(title("Settings",27f), LinearLayout.LayoutParams(0,dp(54),1f))
+    toolbar.addView(label("Done",15f,palette.accent).apply { background=palette.surface(context,20); setOnClickListener { dialog.dismiss() } },LinearLayout.LayoutParams(dp(84),dp(42)))
+    settings.addView(toolbar)
+    val scroll=ScrollView(this).apply { isFillViewport=false }
+    val items=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(0,dp(9),0,dp(20)) }
+    settings.addView(scroll,LinearLayout.LayoutParams(-1,0,1f)); scroll.addView(items)
+    fun heading(text:String) = items.addView(title(text,13f).apply { setTextColor(palette.muted); setTypeface(typeface,Typeface.BOLD) },LinearLayout.LayoutParams(-1,dp(45)))
+    fun row(text:String,choice:String, click:()->Unit) {
+        val line=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL; background=palette.surface(context,17); isClickable=true; isFocusable=true; setOnClickListener { click() } }
+        line.addView(title(text,16f),LinearLayout.LayoutParams(0,dp(52),1f))
+        line.addView(label(choice,14f,palette.accent).apply { setPadding(dp(10),0,dp(15),0); ellipsize=TextUtils.TruncateAt.END },LinearLayout.LayoutParams(-2,dp(52)))
+        items.addView(line,LinearLayout.LayoutParams(-1,dp(52)).apply { bottomMargin=dp(8) })
+    }
+    fun toggle(text:String,key:String,init:Boolean) {
+        val button=Switch(this).apply {
+            this.text=word(text); setTextColor(palette.text); textSize=16f; isChecked=prefs.getBoolean(key,init)
+            background=palette.surface(context,17); setPadding(dp(13),0,dp(13),0)
+            setOnCheckedChangeListener { _, state -> prefs.edit().putBoolean(key,state).apply(); changed() }
+        }
+        items.addView(button,LinearLayout.LayoutParams(-1,dp(52)).apply { bottomMargin=dp(8) })
+    }
+    fun choose(text:String,all:Array<String>,active:Int,apply:(Int)->Unit) {
+        android.app.AlertDialog.Builder(this).setTitle(word(text)).setSingleChoiceItems(all,active) { sub,i -> sub.dismiss(); apply(i) }
+            .setNegativeButton(word("Cancel"),null).show()
+    }
+    val codes=listOf("ar","en","fr"); val languages=arrayOf("العربية","English","Français")
+    heading("Appearance")
+    row("Language",languages[codes.indexOf(camLanguage)]) { choose("Language",languages,codes.indexOf(camLanguage)) { i ->
+        if(codes[i]!=camLanguage) { prefs.edit().putString("language",codes[i]).apply(); dialog.dismiss(); restart() }
+    } }
+    row("Theme",palette.title) { choose("Theme",CamTheme.entries.map{word(it.title)}.toTypedArray(),palette.ordinal) { i ->
+        if(i!=palette.ordinal) { prefs.edit().putString("appearance",CamTheme.entries[i].name).apply(); dialog.dismiss(); restart() }
+    } }
+    heading("Camera controls")
+    toggle("Zoom haptics","zoomHaptics",true); toggle("Grid","gridEnabled",false)
+    toggle("Horizon level","horizonLevel",false); toggle("Remember camera mode and aspect","rememberCamera",false)
+    val safe=android.widget.FrameLayout(this).apply {
+        background=palette.backdrop(); fitsSystemWindows=true
+        addView(settings,android.widget.FrameLayout.LayoutParams(-1,-1))
+    }
+    dialog.setContentView(safe); dialog.show(); dialog.window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.MATCH_PARENT)
+}

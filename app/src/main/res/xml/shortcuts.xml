@@ -1,0 +1,11 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="video" android:enabled="true" android:icon="@drawable/ic_camera_face" android:shortcutShortLabel="@string/shortcut_video">
+        <intent android:action="app.icam.camera.OPEN_VIDEO" android:targetPackage="app.icam.camera" android:targetClass="app.icam.camera.CameraActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="portrait" android:enabled="true" android:icon="@drawable/ic_camera_face" android:shortcutShortLabel="@string/shortcut_portrait">
+        <intent android:action="app.icam.camera.OPEN_PORTRAIT" android:targetPackage="app.icam.camera" android:targetClass="app.icam.camera.CameraActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="docs" android:enabled="true" android:icon="@drawable/ic_camera_face" android:shortcutShortLabel="@string/shortcut_docs">
+        <intent android:action="app.icam.camera.OPEN_DOCUMENTS" android:targetPackage="app.icam.camera" android:targetClass="app.icam.camera.CameraActivity" />
+    </shortcut>
+</shortcuts>

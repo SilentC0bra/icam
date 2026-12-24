@@ -1,0 +1,128 @@
+package app.icam.camera
+
+import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Rect
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.camera.video.Quality
+import androidx.exifinterface.media.ExifInterface
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowDialog
+import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlin.math.abs
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[29],qualifiers="w400dp-h866dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+class Icam5Test {
+    private val dir=File(System.getProperty("java.io.tmpdir"),"icam5-pixels").apply { mkdirs() }
+    private fun render(v:View,name:String,w:Int=400,h:Int=866):Bitmap {
+        v.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY))
+        v.layout(0,0,w,h)
+        v.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY))
+        v.layout(0,0,w,h)
+        val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+        v.draw(Canvas(bitmap)); File(dir,"$name.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
+        return bitmap
+    }
+    @Suppress("UNCHECKED_CAST") private fun <T> field(a:Any,name:String):T = a.javaClass.getDeclaredField(name).apply { isAccessible=true }.get(a) as T
+    private fun enumField(a:Any,name:String,key:String) { a.javaClass.getDeclaredField(name).apply { isAccessible=true; set(a,checkNotNull(type.enumConstants).first { (it as Enum<*>).name==key }) } }
+    private fun arrange(a:CameraActivity) { a.javaClass.getDeclaredMethod("arrange",Boolean::class.javaPrimitiveType).apply { isAccessible=true }.invoke(a,true) }
+    private fun refresh(a:CameraActivity) { a.javaClass.getDeclaredMethod("refresh").apply { isAccessible=true }.invoke(a) }
+    private fun hideHints(a:CameraActivity) { field<View>(a,"hint").visibility=View.GONE }
+    private fun descendants(view:View):List<View> = if(view is ViewGroup) listOf(view)+(0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else listOf(view)
+
+    @Test fun cameraFramingAndPixels() {
+        val controller=Robolectric.buildActivity(CameraActivity::class.java).create().start().resume().visible()
+        val activity=controller.get(); val root=field<View>(activity,"root")
+        val preview=field<View>(activity,"preview"); val shutter=field<View>(activity,"shutter"); val zoom=field<View>(activity,"zoomRow")
+        hideHints(activity); preview.setBackgroundColor(Color.rgb(110,120,131))
+        render(root,"photo-native"); val shutterBounds=Rect(shutter.left,shutter.top,shutter.right,shutter.bottom)
+        val zoomY=zoom.top
+        for((mode,ratio,widthHeight) in listOf(Triple("PHOTO","NATIVE",.75f),Triple("PHOTO","SQUARE",1f),
+            Triple("PHOTO","WIDE",9f/16f),Triple("PHOTO","UPRIGHT_WIDE",16f/9f),Triple("VIDEO","UPRIGHT_WIDE",16f/9f),Triple("VIDEO","STANDARD",.75f),Triple("PRO","SQUARE",1f))) {
+            enumField(activity,"ratio",ratio); enumField(activity,"currentMode",mode); arrange(activity); refresh(activity)
+            render(root,"${mode.lowercase()}-${ratio.lowercase()}")
+            assertEquals(shutterBounds,Rect(shutter.left,shutter.top,shutter.right,shutter.bottom))
+            assertEquals(zoomY,zoom.top)
+            assertTrue(preview.bottom<zoom.top)
+            assertTrue(abs(widthHeight-preview.width.toFloat()/preview.height)<.012f)
+        }
+        controller.pause().stop().destroy()
+    }
+    @Test fun settingsThemesLocalesAndIconPixels() {
+        val base=Robolectric.buildActivity(Activity::class.java).setup().get()
+        for((theme,lang) in listOf(CamTheme.BLACK to "en",CamTheme.WHITE to "ar",CamTheme.GRAY to "fr",CamTheme.GLASS to "en")) {
+            base.camPrefs().edit().putString("appearance",theme.name).putString("language",lang).commit()
+            val controller=Robolectric.buildActivity(CameraActivity::class.java).create().start().resume().visible()
+            val a=controller.get(); val root=field<View>(a,"root")
+            assertEquals(theme,a.camTheme)
+            assertEquals(if(lang=="ar") View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR,root.layoutDirection)
+            val expected=when(lang) { "ar"->"فيديو"; "fr"->"VIDÉO"; else->"VIDEO" }
+            assertTrue(descendants(root).filterIsInstance<TextView>().any { it.text.toString()==expected })
+            a.showCameraSettings({},{}); shadowOf(Looper.getMainLooper()).idle()
+            val dialog=ShadowDialog.getLatestDialog(); assertNotNull(dialog)
+            val content=dialog.findViewById<View>(android.R.id.content); render(content,"settings-${theme.name.lowercase()}-$lang")
+            val settings=when(lang) { "ar"->"الإعدادات"; "fr"->"Réglages"; else->"Settings" }
+            assertTrue(descendants(content).filterIsInstance<TextView>().any { it.text.toString()==settings })
+            val widget=descendants(content).filterIsInstance<android.widget.Switch>().first()
+            val previous=a.camPrefs().getBoolean("zoomHaptics",true); widget.performClick()
+            assertEquals(!previous,a.camPrefs().getBoolean("zoomHaptics",true))
+            dialog.dismiss(); controller.pause().stop().destroy()
+        }
+        val icon=base.getDrawable(R.mipmap.icam_launcher)!!
+        val bitmap=Bitmap.createBitmap(192,192,Bitmap.Config.ARGB_8888)
+        icon.setBounds(8,8,184,184); icon.draw(Canvas(bitmap))
+        File(dir,"launcher-adaptive.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
+        assertTrue(Color.alpha(bitmap.getPixel(96,96))>0)
+    }
+    @Test fun privacyCopyAndPeaking() {
+        val a=Robolectric.buildActivity(Activity::class.java).setup().get()
+        val original=File(a.filesDir,"captures/fixture.jpg").apply { parentFile!!.mkdirs() }
+        val img=Bitmap.createBitmap(64,48,Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+        original.outputStream().use { assertTrue(img.compress(Bitmap.CompressFormat.JPEG,90,it)) }
+        ExifInterface(original).apply {
+            setLatLong(36.25,6.62); setAttribute(ExifInterface.TAG_ORIENTATION,ExifInterface.ORIENTATION_ROTATE_90.toString())
+            setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION,"fixture metadata"); saveAttributes()
+        }
+        val before=original.readBytes()
+        val uri=androidx.core.content.FileProvider.getUriForFile(a,"${a.packageName}.media",original)
+        val safe=PrivatePhotoShare.copy(a,uri)
+        assertNotEquals(uri,safe)
+        val sanitized=a.contentResolver.openInputStream(safe)!!.use { ExifInterface(it) }
+        assertNull(sanitized.latLong); assertNull(sanitized.getAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION))
+        assertEquals(90,sanitized.rotationDegrees)
+        assertArrayEquals(before,original.readBytes())
+        assertNotNull(ExifInterface(original).latLong)
+        val uniform=IntArray(20*16){Color.GRAY}; assertTrue(FocusPeaking.edgePixels(uniform,20,16).all { it==0 })
+        val edge=IntArray(20*16) { i -> if(i%20<10) Color.BLACK else Color.WHITE }
+        val green=FocusPeaking.edgePixels(edge,20,16)
+        assertTrue(green.count { it!=0 } in 20..40); assertTrue(green[8*20+9] and 0xFFFFFF==0x53FF88)
+    }
+    @Test fun nativeVersusFallbackAndExactGrid() {
+        val hd=VideoChoice(Quality.HD,android.util.Size(1280,720),"HD",60)
+        val fhd=VideoChoice(Quality.FHD,android.util.Size(1920,1080),"1080p",30)
+        val caps=listOf(hd,fhd)
+        assertEquals(hd,VideoRatePolicy.native60(caps,Quality.HD)); assertNull(VideoRatePolicy.native60(caps,Quality.FHD))
+        assertEquals(fhd,VideoRatePolicy.fastest(caps,Quality.FHD))
+        assertEquals(Quality.HD,VideoRatePolicy.qualityFor(mapOf(Quality.HD to hd.size),android.util.Size(720,1280)))
+        assertEquals(1_000_000L,VideoSixtyExport.timeUs(60)); assertEquals(2_000_000L,VideoSixtyExport.timeUs(120))
+        val grid=(0L..120L).map(VideoSixtyExport::timeUs)
+        assertTrue(grid.zipWithNext().all { (a,b)->b-a in 16666..16667 })
+    }
+}

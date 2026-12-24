@@ -6,4 +6,9 @@
         <item name="android:colorAccent">#FFDA55</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
+    <style name="AppThemeLight" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F5F4F4</item>
+        <item name="android:colorAccent">#745100</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
 </resources>

@@ -16,6 +16,7 @@ import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.ExperimentalSessionConfig
 import androidx.camera.core.ImageCapture
+import androidx.camera.core.MirrorMode
 import androidx.camera.core.Preview
 import androidx.camera.core.SessionConfig
 import androidx.camera.video.Quality
@@ -27,7 +28,7 @@ internal data class VideoChoice(val quality: Quality, val size: Size, val name: 
     val label get() = "$name · $fps fps"
     fun video(): VideoCapture<Recorder> {
         val recorder = Recorder.Builder().setQualitySelector(QualitySelector.from(quality)).build()
-        return VideoCapture.Builder(recorder).setTargetFrameRate(Range(fps, fps)).build()
+        return VideoCapture.Builder(recorder).setTargetFrameRate(Range(fps, fps)).setMirrorMode(MirrorMode.MIRROR_MODE_ON_FRONT_ONLY).build()
     }
 }
 
@@ -36,6 +37,11 @@ internal data class VideoChoice(val quality: Quality, val size: Size, val name: 
 internal object CaptureCapabilities {
     fun id(info: CameraInfo): String? = runCatching { Camera2CameraInfo.from(info).cameraId }.getOrNull()
 
+    fun videoQualities(info:CameraInfo):Map<Quality,Size> = runCatching {
+        val list=Recorder.getVideoCapabilities(info).getSupportedQualities(androidx.camera.core.DynamicRange.SDR)
+        qualityNames.keys.filter { it in list }.mapNotNull { q -> QualitySelector.getResolution(info,q)?.let { q to it } }.toMap()
+    }.getOrDefault(emptyMap())
+
     fun video(info: CameraInfo, preview: () -> Preview): List<VideoChoice> = runCatching {
         val camera = Camera2CameraInfo.from(info)
         val streams = camera.getCameraCharacteristic(C.SCALER_STREAM_CONFIGURATION_MAP)
@@ -43,11 +49,11 @@ internal object CaptureCapabilities {
         val qualities = Recorder.getVideoCapabilities(info).getSupportedQualities(androidx.camera.core.DynamicRange.SDR)
         val encoders = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { it.isEncoder }
         buildList {
-            for ((quality, label) in listOf(Quality.UHD to "4K", Quality.FHD to "1080p", Quality.HD to "HD", Quality.SD to "SD")) {
+            for ((quality, label) in qualityNames) {
                 if (quality !in qualities) continue
                 val size = QualitySelector.getResolution(info, quality) ?: continue
                 val duration = runCatching { streams?.getOutputMinFrameDuration(MediaRecorder::class.java, size) ?: 0L }.getOrDefault(0L)
-                for (fps in listOf(30, 60)) {
+                for (fps in listOf(24,25,30,48,50,60)) {
                     val range = Range(fps, fps)
                     if (range !in reportedRanges || duration > 1_000_000_000.0 / fps + 150_000) continue
                     if (fps == 60 && duration <= 0) continue // Do not assume a missing size-specific rate.

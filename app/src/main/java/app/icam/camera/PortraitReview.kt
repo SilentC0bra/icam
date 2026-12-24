@@ -15,12 +15,13 @@ import android.widget.TextView
 import kotlin.math.roundToInt
 
 internal class PortraitReview(context:Context,initial:Int,onChange:(Int)->Unit,onSave:()->Unit,onRetake:()->Unit):FrameLayout(context) {
-    private val amber=0xFFFFD56C.toInt()
-    private val muted=0xFFB9B9BF.toInt()
-    private val panel=0xFF19191D.toInt()
+    private val palette=context.camTheme
+    private val amber=palette.accent
+    private val muted=palette.muted
+    private val panel=palette.plate
     private val image=ImageView(context).apply {
         scaleType=ImageView.ScaleType.FIT_CENTER
-        contentDescription="Captured portrait preview"
+        contentDescription=context.word("Captured portrait preview")
     }
     private val value=text("",15f,amber,true)
     private val status=text("Finding the person in the photo…",13f,muted).apply {
@@ -32,7 +33,7 @@ internal class PortraitReview(context:Context,initial:Int,onChange:(Int)->Unit,o
         progressTintList=ColorStateList.valueOf(amber)
         progressBackgroundTintList=ColorStateList.valueOf(0xFF484850.toInt())
         thumbTintList=ColorStateList.valueOf(amber)
-        contentDescription="Background blur strength"
+        contentDescription=context.word("Background blur strength")
         if(android.os.Build.VERSION.SDK_INT>=29) minWidth=dp(180)
         setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar:SeekBar,progress:Int,fromUser:Boolean) {
@@ -47,12 +48,12 @@ internal class PortraitReview(context:Context,initial:Int,onChange:(Int)->Unit,o
     private val retake=button("Retake",false,onRetake)
     private val body=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
     init {
-        setBackgroundColor(0xFF080809.toInt()); isClickable=true; isFocusable=true
+        background=palette.backdrop(); isClickable=true; isFocusable=true
         addView(body,LayoutParams(-1,-1))
         body.addView(LinearLayout(context).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(20),dp(12),dp(20),dp(10))
-            addView(text("Portrait",24f,Color.WHITE,true))
+            addView(text("Portrait",24f,palette.text,true))
             addView(text("Review before saving",13f,muted))
         },LinearLayout.LayoutParams(-1,-2))
         body.addView(image,LinearLayout.LayoutParams(-1,0,1f).apply { marginStart=dp(8); marginEnd=dp(8) })
@@ -61,7 +62,7 @@ internal class PortraitReview(context:Context,initial:Int,onChange:(Int)->Unit,o
             setPadding(dp(20),dp(13),dp(20),dp(12))
             addView(LinearLayout(context).apply {
                 gravity=Gravity.CENTER_VERTICAL
-                addView(text("Background blur",16f,Color.WHITE,true),LinearLayout.LayoutParams(0,-2,1f))
+                addView(text("Background blur",16f,palette.text,true),LinearLayout.LayoutParams(0,-2,1f))
                 addView(value,LinearLayout.LayoutParams(-2,-2))
             })
             addView(scrubber,LinearLayout.LayoutParams(-1,dp(46)))
@@ -81,7 +82,7 @@ internal class PortraitReview(context:Context,initial:Int,onChange:(Int)->Unit,o
     fun showBitmap(bitmap:Bitmap) { image.setImageBitmap(bitmap) }
     fun showStyle(style:PhotoStyle) { image.colorFilter=style.filter() }
     fun update(statusText:String,canAdjust:Boolean,canSave:Boolean) {
-        status.text=statusText; useControls(canAdjust,canSave)
+        status.text=context.word(statusText); useControls(canAdjust,canSave)
     }
     fun select(strength:Int) { scrubber.progress=strength; setValue(strength) }
     fun working() { update("Saving full-resolution photo…",false,false); retake.isEnabled=false }
@@ -91,17 +92,17 @@ internal class PortraitReview(context:Context,initial:Int,onChange:(Int)->Unit,o
         save.isEnabled=saving; save.alpha=if(saving) 1f else .4f
     }
     private fun setValue(strength:Int) {
-        value.text=if(strength==0) "Off" else "$strength%"
-        if(android.os.Build.VERSION.SDK_INT>=30) scrubber.stateDescription=if(strength==0) "Off" else "$strength percent"
+        value.text=if(strength==0) context.word("Off") else "$strength%"
+        if(android.os.Build.VERSION.SDK_INT>=30) scrubber.stateDescription=if(strength==0) context.word("Off") else context.word("%d percent",strength)
     }
     private fun text(title:String,size:Float,color:Int,bold:Boolean=false)=TextView(context).apply {
-        text=title; textSize=size; setTextColor(color)
+        text=context.word(title); textSize=size; setTextColor(color)
         if(bold) setTypeface(Typeface.DEFAULT,Typeface.BOLD)
     }
-    private fun button(title:String,primary:Boolean,click:()->Unit)=text(title,15f,if(primary) 0xFF171512.toInt() else Color.WHITE,true).apply {
+    private fun button(title:String,primary:Boolean,click:()->Unit)=text(title,15f,if(primary) (if(palette==CamTheme.WHITE) app.icam.camera.WHITE else 0xFF171512.toInt()) else palette.text,true).apply {
         gravity=Gravity.CENTER
         background=GradientDrawable().apply {
-            setColor(if(primary) amber else 0xFF303037.toInt()); cornerRadius=dp(14).toFloat()
+            setColor(if(primary) amber else palette.plate); cornerRadius=dp(14).toFloat()
         }
         setOnClickListener { click() }
         isFocusable=true

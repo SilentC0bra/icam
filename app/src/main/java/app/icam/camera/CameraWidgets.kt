@@ -16,19 +16,20 @@ internal fun pill(fill: Int, radius: Float, border: Int = 0) = GradientDrawable(
     setColor(fill); cornerRadius = radius
     if (border != 0) setStroke(1, border)
 }
-internal fun Context.label(text: String, size: Float = 13f, color: Int = WHITE) = TextView(this).apply {
-    this.text = text; textSize = size; setTextColor(color); gravity = Gravity.CENTER
+internal fun Context.label(text: String, size: Float = 13f, color: Int = camTheme.text) = TextView(this).apply {
+    this.text = word(text); textSize = size; setTextColor(color); gravity = Gravity.CENTER
     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     includeFontPadding = false
 }
 
 internal class Glyph(context: Context, private val form: String, desc: String, val plate: Boolean = true) : View(context) {
-    var tint = WHITE; set(value) { field = value; invalidate() }
+    var tint = context.camTheme.text; set(value) { field = value; invalidate() }
     var crossed = false; set(value) { field = value; invalidate() }
     var video = false; set(value) { field = value; invalidate() }
     var recording = false; set(value) { field = value; invalidate() }
+    private var backgroundPlate:GradientDrawable?=null
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    init { contentDescription = desc; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
+    init { contentDescription = context.word(desc); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
     override fun getAccessibilityClassName() = "android.widget.Button"
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -36,9 +37,9 @@ internal class Glyph(context: Context, private val form: String, desc: String, v
         fun solid(c: Int) { p.style = Paint.Style.FILL; p.color = c }
         fun line(c: Int, w: Float) { p.style = Paint.Style.STROKE; p.color = c; p.strokeWidth = w }
         if (form == "shutter") {
-            line(if (isEnabled) WHITE else 0xFF8B8B88.toInt(), radius * .077f)
+            line(if (isEnabled) tint else 0xFF8B8B88.toInt(), radius * .077f)
             canvas.drawCircle(cx, cy, radius * .939f, p)
-            solid(if (!isEnabled) 0xFF90908D.toInt() else if (video) 0xFFFF443B.toInt() else WHITE)
+            solid(if (!isEnabled) 0xFF90908D.toInt() else if (video) 0xFFFF443B.toInt() else tint)
             if (recording) {
                 val r = radius * .42f
                 canvas.drawRoundRect(cx-r, cy-r, cx+r, cy+r, r*.27f, r*.27f,p)
@@ -46,10 +47,11 @@ internal class Glyph(context: Context, private val form: String, desc: String, v
             return
         }
         if (plate) {
-            solid(if (isPressed) 0xD052524F.toInt() else GLASS)
-            canvas.drawCircle(cx, cy, min(radius, context.dp(24).toFloat()), p)
-            line(0x22FFFFFF, 1f)
-            canvas.drawCircle(cx, cy, min(radius, context.dp(24).toFloat()), p)
+            val r=min(radius,context.dp(24).toFloat()).roundToInt()
+            (backgroundPlate ?: context.camTheme.surface(context,50).also { backgroundPlate=it }).apply {
+                alpha=if(isPressed) 180 else 255
+                setBounds((cx-r).toInt(),(cy-r).toInt(),(cx+r).toInt(),(cy+r).toInt()); draw(canvas)
+            }
         }
         canvas.save()
         val glyphSize = min(min(width, height) * .54f, context.dp(26).toFloat())
@@ -60,6 +62,10 @@ internal class Glyph(context: Context, private val form: String, desc: String, v
             moveTo(v[0],v[1]); for (i in 2 until v.size step 2) lineTo(v[i],v[i+1]); if (close) close()
         }
         when (form) {
+            "gear" -> {
+                canvas.drawCircle(0f,0f,6.9f,p); canvas.drawCircle(0f,0f,2.65f,p)
+                for(i in 0..7) { val angle=i*PI.toFloat()/4f; canvas.drawLine(7f*cos(angle),7f*sin(angle),10f*cos(angle),10f*sin(angle),p) }
+            }
             "dots" -> { solid(active); for(x in listOf(-5f,0f,5f)) for(y in listOf(-2.6f,2.6f)) canvas.drawCircle(x,y,1.55f,p) }
             "flip" -> {
                 canvas.drawArc(-8f,-8f,8f,8f,197f,147f,false,p)
