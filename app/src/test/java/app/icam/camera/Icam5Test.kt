@@ -91,6 +91,27 @@ class Icam5Test {
         File(dir,"launcher-adaptive.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
         assertTrue(Color.alpha(bitmap.getPixel(96,96))>0)
     }
+    @Test fun localizedAboutOpensFromSettings() {
+        val base=Robolectric.buildActivity(Activity::class.java).setup().get()
+        for((lang,about,developer) in listOf(Triple("en","About","Developer"),Triple("ar","حول التطبيق","المطوّر"),Triple("fr","À propos","Développeur"))) {
+            base.camPrefs().edit().putString("language",lang).putString("appearance",if(lang=="fr") "WHITE" else if(lang=="ar") "GLASS" else "BLACK").commit()
+            val controller=Robolectric.buildActivity(CameraActivity::class.java).create().start().resume().visible()
+            val activity=controller.get(); activity.showCameraSettings({},{}); shadowOf(Looper.getMainLooper()).idle()
+            val settings=ShadowDialog.getLatestDialog()
+            val settingsContent=settings.findViewById<View>(android.R.id.content); render(settingsContent,"about-entry-$lang")
+            val entry=descendants(settingsContent).filterIsInstance<TextView>().single { it.text.toString()==about }
+            (entry.parent as View).performClick(); shadowOf(Looper.getMainLooper()).idle()
+            val dialog=ShadowDialog.getLatestDialog(); assertNotSame(settings,dialog)
+            val content=dialog.findViewById<View>(android.R.id.content); render(content,"about-$lang")
+            val texts=descendants(content).filterIsInstance<TextView>()
+            assertTrue(texts.any { it.text.toString()==developer })
+            val name=texts.single { it.text.toString()=="SilentCobra" }
+            assertEquals(View.TEXT_DIRECTION_LTR,name.textDirection)
+            assertEquals(if(lang=="ar") View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR,name.layoutDirection)
+            assertTrue(texts.any { it.text.toString()==activity.cameraLocaleContext().getString(R.string.cam_about_description) })
+            dialog.dismiss(); settings.dismiss(); controller.pause().stop().destroy()
+        }
+    }
     @Test fun privacyCopyAndPeaking() {
         val a=Robolectric.buildActivity(Activity::class.java).setup().get()
         val original=File(a.filesDir,"captures/fixture.jpg").apply { parentFile!!.mkdirs() }

@@ -3,6 +3,9 @@ package app.icam.camera
 /** Keys are the English labels; resources hold French and Arabic. */
 internal object CameraStrings {
     val ids = mapOf(
+        "About" to R.string.cam_about,
+        "App information" to R.string.cam_app_information,
+        "Developer" to R.string.cam_developer,
         "VIDEO" to R.string.cam_video_dab2f4,
         "PHOTO" to R.string.cam_photo_7f8353,
         "PORTRAIT" to R.string.cam_portrait_2452e3,

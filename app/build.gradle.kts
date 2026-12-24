@@ -9,6 +9,7 @@ android {
         targetSdk = 36
         versionCode = 8
         versionName = "5.0.0"
+        testInstrumentationRunner = "app.icam.camera.AmrExportRegression"
     }
     testOptions.unitTests.isIncludeAndroidResources = true
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -16,6 +17,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
     implementation("androidx.activity:activity-ktx:1.9.3")

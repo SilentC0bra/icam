@@ -313,4 +313,8 @@
     <string name="cam_jpeg_quality_100_0592cc" formatted="false">JPEG quality 100</string>
     <string name="cam_jpeg_quality_100_1_d_2_d_camera_stream_7f897f">JPEG quality 100 · %1$d × %2$d camera stream</string>
     <string name="cam_60_fps_copy_61b475" formatted="false">60 FPS COPY</string>
+    <string name="cam_about">About</string>
+    <string name="cam_app_information">App information</string>
+    <string name="cam_developer">Developer</string>
+    <string name="cam_about_description">icam is a camera app for photos and video, with manual controls, portrait mode and document scanning.</string>
 </resources>

@@ -313,4 +313,8 @@
     <string name="cam_jpeg_quality_100_0592cc" formatted="false">جودة JPEG ‏100</string>
     <string name="cam_jpeg_quality_100_1_d_2_d_camera_stream_7f897f">جودة JPEG ‏100 · دقة بث الكاميرا %1$d × %2$d</string>
     <string name="cam_60_fps_copy_61b475" formatted="false">نسخة 60 إطارًا</string>
+    <string name="cam_about">حول التطبيق</string>
+    <string name="cam_app_information">معلومات التطبيق</string>
+    <string name="cam_developer">المطوّر</string>
+    <string name="cam_about_description">تطبيق icam لالتقاط الصور وتسجيل الفيديو، مع تحكّم يدوي ووضع بورتريه ومسح المستندات.</string>
 </resources>

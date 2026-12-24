@@ -313,4 +313,8 @@
     <string name="cam_jpeg_quality_100_0592cc" formatted="false">Qualité JPEG 100</string>
     <string name="cam_jpeg_quality_100_1_d_2_d_camera_stream_7f897f">Qualité JPEG 100 · flux caméra %1$d × %2$d</string>
     <string name="cam_60_fps_copy_61b475" formatted="false">COPIE 60 I/S</string>
+    <string name="cam_about">À propos</string>
+    <string name="cam_app_information">Informations sur l’application</string>
+    <string name="cam_developer">Développeur</string>
+    <string name="cam_about_description">icam est une application photo et vidéo avec des réglages manuels, un mode portrait et la numérisation de documents.</string>
 </resources>

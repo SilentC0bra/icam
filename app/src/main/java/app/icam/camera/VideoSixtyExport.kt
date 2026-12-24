@@ -24,9 +24,16 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-/** SDR MP4: decode each real frame and repeat it on a constant 60 fps timeline, with AAC passed through unchanged. */
+/** SDR MP4: decode each real frame and repeat it on a constant 60 fps timeline, with supported MP4 audio passed through unchanged. */
 internal object VideoSixtyExport {
     fun timeUs(index:Long):Long = index/60*1_000_000L + index%60*1_000_000L/60
+
+    // Android's MPEG-4 writer supports both AMR sample entries as well as AAC.
+    // CameraX can select AMR on older cameras. Do not transcode or drop its packets.
+    internal fun supportedAudioMime(mime:String?):Boolean = when(mime) {
+        MediaFormat.MIMETYPE_AUDIO_AAC, MediaFormat.MIMETYPE_AUDIO_AMR_NB, MediaFormat.MIMETYPE_AUDIO_AMR_WB -> true
+        else -> false
+    }
 
     fun transcode(input:File,output:File) {
         check(input!=output && input.length()>0 && output.length()==0L)
@@ -35,7 +42,7 @@ internal object VideoSixtyExport {
         var decoder:MediaCodec?=null; var encoder:MediaCodec?=null; var inputSurface:Surface?=null
         var render:FrameSurface?=null; var mux:MediaMuxer?=null
         var muxStarted=false; var completed=false
-        var outputWidth=0; var outputHeight=0; var hasAudio=false
+        var outputWidth=0; var outputHeight=0; var expectedAudioMime:String?=null
         try {
             video.setDataSource(input.absolutePath); audio.setDataSource(input.absolutePath)
             val videoTrack=findTrack(video,"video/"); val audioTrack=findTrack(audio,"audio/")
@@ -45,14 +52,17 @@ internal object VideoSixtyExport {
             val mime=checkNotNull(inputFormat.getString(MediaFormat.KEY_MIME))
             val width=inputFormat.getInteger(MediaFormat.KEY_WIDTH)
             val height=inputFormat.getInteger(MediaFormat.KEY_HEIGHT)
-            outputWidth=width; outputHeight=height; hasAudio=audioTrack>=0
+            outputWidth=width; outputHeight=height
             check(width%2==0 && height%2==0) { "Unsupported frame dimensions" }
             val orientation=if(inputFormat.containsKey(MediaFormat.KEY_ROTATION)) inputFormat.getInteger(MediaFormat.KEY_ROTATION) else 0
             inputFormat.setInteger(MediaFormat.KEY_ROTATION,0)
             check(video.sampleTime>=0) { "Empty video track" }
             if(audioTrack>=0) audio.selectTrack(audioTrack)
             val audioFormat=if(audioTrack>=0) audio.getTrackFormat(audioTrack) else null
-            check(audioFormat==null || audioFormat.getString(MediaFormat.KEY_MIME)==MediaFormat.MIMETYPE_AUDIO_AAC) { "Cannot preserve this audio track" }
+            if(audioFormat!=null) {
+                expectedAudioMime=audioFormat.getString(MediaFormat.KEY_MIME)
+                check(supportedAudioMime(expectedAudioMime)) { "Cannot preserve this audio track" }
+            }
             val originUs=min(video.sampleTime,audio.sampleTime.takeIf { it>=0 } ?: Long.MAX_VALUE)
             val rawDuration=if(inputFormat.containsKey(MediaFormat.KEY_DURATION)) inputFormat.getLong(MediaFormat.KEY_DURATION) else -1L
             val target=MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC,width,height).apply {
@@ -165,7 +175,7 @@ internal object VideoSixtyExport {
             runCatching { video.release() }; runCatching { audio.release() }
             if(!completed) output.delete()
         }
-        try { verify(output,outputWidth,outputHeight,hasAudio) }
+        try { verify(output,outputWidth,outputHeight,expectedAudioMime) }
         catch(e:Exception) { output.delete(); throw e }
     }
 
@@ -195,11 +205,13 @@ internal object VideoSixtyExport {
     private fun findTrack(extractor:MediaExtractor,prefix:String):Int = (0 until extractor.trackCount)
         .firstOrNull { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith(prefix)==true } ?: -1
 
-    private fun verify(output:File,width:Int,height:Int,hasAudio:Boolean) {
+    private fun verify(output:File,width:Int,height:Int,expectedAudioMime:String?) {
         val check=MediaExtractor()
         try {
             check.setDataSource(output.absolutePath)
-            val track=findTrack(check,"video/"); check(track>=0 && (findTrack(check,"audio/")>=0)==hasAudio)
+            val track=findTrack(check,"video/"); val sound=findTrack(check,"audio/")
+            check(track>=0 && (sound>=0)==(expectedAudioMime!=null))
+            if(sound>=0) check(check.getTrackFormat(sound).getString(MediaFormat.KEY_MIME)==expectedAudioMime)
             val format=check.getTrackFormat(track)
             check(format.getInteger(MediaFormat.KEY_WIDTH)==width && format.getInteger(MediaFormat.KEY_HEIGHT)==height)
             check.selectTrack(track); val first=check.sampleTime; var i=0L

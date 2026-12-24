@@ -99,9 +99,40 @@ internal fun CameraActivity.showCameraSettings(changed:()->Unit, restart:()->Uni
     heading("Camera controls")
     toggle("Zoom haptics","zoomHaptics",true); toggle("Grid","gridEnabled",false)
     toggle("Horizon level","horizonLevel",false); toggle("Remember camera mode and aspect","rememberCamera",false)
+    heading("App information")
+    row("About","icam") { showCameraAbout() }
     val safe=android.widget.FrameLayout(this).apply {
         background=palette.backdrop(); fitsSystemWindows=true
         addView(settings,android.widget.FrameLayout.LayoutParams(-1,-1))
     }
     dialog.setContentView(safe); dialog.show(); dialog.window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.MATCH_PARENT)
+}
+
+internal fun CameraActivity.showCameraAbout() {
+    val palette=camTheme
+    val dialog=Dialog(this,if(palette==CamTheme.WHITE) android.R.style.Theme_Material_Light_NoActionBar else android.R.style.Theme_Material_NoActionBar)
+    val container=android.widget.FrameLayout(this).apply { background=palette.backdrop(); fitsSystemWindows=true }
+    val page=LinearLayout(this).apply {
+        orientation=LinearLayout.VERTICAL
+        layoutDirection=if(camRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        setPadding(dp(20),dp(18),dp(20),dp(16))
+    }
+    val toolbar=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
+    toolbar.addView(label("About",27f,palette.text).apply { gravity=Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(10),0,dp(10),0) },LinearLayout.LayoutParams(0,dp(54),1f))
+    toolbar.addView(label("Done",15f,palette.accent).apply { background=palette.surface(context,20); setOnClickListener { dialog.dismiss() } },LinearLayout.LayoutParams(dp(84),dp(42)))
+    page.addView(toolbar)
+    val scroll=ScrollView(this)
+    val card=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(20),dp(18),dp(20),dp(20)); background=palette.surface(context,21) }
+    fun line(key:String,size:Float,color:Int,top:Int=0,bold:Boolean=false)=TextView(this).apply {
+        text=if(key=="About description") cameraLocaleContext().getString(R.string.cam_about_description) else word(key); textSize=size; setTextColor(color); gravity=Gravity.START; textAlignment=View.TEXT_ALIGNMENT_VIEW_START
+        textDirection=if(camRtl) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+        if(bold) setTypeface(typeface,Typeface.BOLD)
+    }.also { card.addView(it,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(top) }) }
+    line("icam",25f,palette.text,bold=true)
+    line("About description",16f,palette.text,8)
+    line("Developer",13f,palette.muted,19,true)
+    line("SilentCobra",17f,palette.text,4,true).apply { textDirection=View.TEXT_DIRECTION_LTR }
+    scroll.addView(card,android.widget.FrameLayout.LayoutParams(-1,-2)); page.addView(scroll,LinearLayout.LayoutParams(-1,0,1f).apply { topMargin=dp(14) })
+    container.addView(page,android.widget.FrameLayout.LayoutParams(-1,-1)); dialog.setContentView(container)
+    dialog.show(); dialog.window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.MATCH_PARENT)
 }
