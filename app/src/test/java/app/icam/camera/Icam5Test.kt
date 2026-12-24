@@ -121,6 +121,8 @@ class Icam5Test {
                 open.invoke(a,false); render(root,"pre-grid-$lang-$width",width,height); arrange(a)
                 open.invoke(a,true); render(root,"compact-grid-${theme.name.lowercase()}-$lang-$width",width,height)
                 assertTrue(sheet.height < width)
+                val edit=field<TextView>(a,"editShortcuts")
+                assertTrue("$lang $width ${edit.text}",edit.layout.lineCount==1 && edit.layout.getLineEnd(0)==edit.text.length && edit.layout.getLineWidth(0)<=edit.width+1)
                 for(i in 1 until sheet.childCount) {
                     val row=sheet.getChildAt(i) as ViewGroup
                     for(j in 0 until row.childCount) {
