@@ -179,6 +179,8 @@ class CameraActivity : ComponentActivity() {
         Mode.DOCS, Mode.PANO -> Rational(3,4)
         else -> Rational(10000,(10000*nativeFrame).roundToInt())
     }
+    private val dockFourThreeZoom get() = currentMode in listOf(Mode.PHOTO,Mode.PORTRAIT) &&
+        abs(framingAspect.toFloat()-.75f)<.002f
     private var lens = CameraSelector.LENS_FACING_BACK
     private var flash = ImageCapture.FLASH_MODE_AUTO
     private var gridOn = false
@@ -491,11 +493,18 @@ class CameraActivity : ComponentActivity() {
         val baseline=h-max(u(55),cutoutBottom+u(27))
         val shutterY=baseline-u(96)
         val zoomY=shutterY-u(77)
+        val shutterTop=shutterY-u(79)/2
+        val dockFourThree=dockFourThreeZoom
+        val photoZoom=currentMode==Mode.PHOTO
+        val dockReadout=photoZoom || dockFourThree
+        val dialBottom=if(dockReadout) shutterTop-u(16) else shutterY-u(47)
         val large=currentMode!=Mode.DOCS && currentMode!=Mode.PANO
         val frameTop=if(large) max(cutoutTop+u(62),(h*.101).roundToInt()) else max(cutoutTop+u(68),(h*.115).roundToInt())
-        val frameBottom=(if(large) baseline-u(20) else zoomY-u(28)).coerceAtLeast(frameTop+1)
+        val frameBottom=(if(dockFourThree) dialBottom else if(large) baseline-u(20) else zoomY-u(28)).coerceAtLeast(frameTop+1)
         val box=CameraFrame.fit(if(large) w else w-2*u(8),frameTop,frameBottom,framingAspect.toFloat())
-        val realTop=box.top
+        // Dock the whole 4:3 image boundary to the strip, not across the white shutter.
+        // Keep the original aspect and use full width if it fits above the capture row.
+        val realTop=if(dockFourThree) frameBottom-box.height else box.top
         val realWidth=box.width
         val realHeight=box.height
         place(preview,(w-realWidth)/2,realTop,realWidth,realHeight)
@@ -526,16 +535,13 @@ class CameraActivity : ComponentActivity() {
         centerAt(panoCancel,edge,shutterY,u(68),u(44)); centerAt(panoDone,w-edge,shutterY,u(68),u(44))
         centerAt(gallery,directional(edge),baseline,u(48)); centerAt(flip,directional(w-edge),baseline,u(50))
         centered(bar,baseline,min(u(225),w-2*edge-u(54)),u(47))
-        // Keep the Photo dial clear of the capture row even while it animates.
-        val shutterTop=shutterY-u(79)/2
         val zoomHeight=u(42)
-        val photoZoom=currentMode==Mode.PHOTO
-        val zoomTop=if(photoZoom) shutterTop-u(4)-zoomHeight else zoomY-u(21)
+        val zoomTop=if(photoZoom) shutterTop-u(if(dockFourThree) 24 else 4)-zoomHeight else zoomY-u(21)
         zoomRow.layoutParams=FrameLayout.LayoutParams(-2,zoomHeight,Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin=zoomTop }
-        val dialWidth=w
-        zoomDial.dockValueToStrip=photoZoom
-        val dialHeight=u(124)+if(photoZoom) dp(ZoomDial.STRIP_HEIGHT_DP) else 0
-        val dialBottom=if(photoZoom) shutterTop-u(16) else shutterY-u(47)
+        val dialWidth=if(dockFourThree) realWidth else w
+        zoomDial.dockValueToStrip=dockReadout
+        zoomDial.showStripDivider=!dockFourThree
+        val dialHeight=u(124)+if(dockReadout) dp(ZoomDial.STRIP_HEIGHT_DP) else 0
         place(zoomDial,(w-dialWidth)/2,dialBottom-dialHeight,dialWidth,dialHeight)
         val sh = when {
             currentMode==Mode.VIDEO -> min(u(323),(h*.57f).roundToInt())
@@ -922,7 +928,7 @@ class CameraActivity : ComponentActivity() {
         (listOf(low,1f,2f,5f,10f,20f,50f,high).filter { it in low..high }.distinct().sorted())
             .fold(mutableListOf<Float>()) { marks, n -> marks.apply { if(lastOrNull()?.let { n-it>=.075f } != false) add(n) } }
 
-    private fun dialTravel()=if(currentMode==Mode.PHOTO) 0f else dp(8).toFloat()
+    private fun dialTravel()=if(zoomDial.dockValueToStrip) 0f else dp(8).toFloat()
     private fun beginDial():Boolean {
         val z=camera?.cameraInfo?.zoomState?.value ?: return false
         if(!canDial()) return false
@@ -930,7 +936,7 @@ class CameraActivity : ComponentActivity() {
         dialValue=dialStart
         zoomDial.drawZoom(dialStart,z.minZoomRatio,z.maxZoomRatio,zoomMarks(z.minZoomRatio,z.maxZoomRatio),zoomText(dialStart))
         zoomDial.animate().cancel(); zoomRow.animate().cancel()
-        if(currentMode==Mode.PHOTO) lowerScrim.alpha=0f
+        if(zoomDial.dockValueToStrip) lowerScrim.alpha=0f
         zoomDial.alpha=0f; zoomDial.translationY=dialTravel(); zoomDial.visibility=View.VISIBLE
         zoomDial.animate().alpha(1f).translationY(0f).setDuration(155).start()
         // The pill keeps the original touch even while the dial crossfades into view.

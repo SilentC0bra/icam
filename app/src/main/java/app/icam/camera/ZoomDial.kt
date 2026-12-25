@@ -16,6 +16,9 @@ internal class ZoomDial(context: Context) : View(context) {
     var dockValueToStrip = false
         set(value) { if(field!=value) { field=value; invalidate() } }
 
+    var showStripDivider = true
+        set(value) { if(field!=value) { field=value; invalidate() } }
+
     companion object { const val STRIP_HEIGHT_DP=28 }
 
     private var glassEdge:Shader?=null
@@ -103,9 +106,12 @@ internal class ZoomDial(context: Context) : View(context) {
             // Draw a continuous strip at the wheel's base without a second translucent layer.
             paint.color=0xBD201E1B.toInt(); paint.shader=glassEdge
             canvas.drawRect(0f,stripTop,width.toFloat(),height.toFloat(),paint)
-            paint.shader=null; paint.color=if(glassEdge!=null) 0x78F6FAFF else 0x38FFFFFF
-            paint.strokeWidth=context.dp(1).toFloat()
-            canvas.drawLine(0f,stripTop+.5f,width.toFloat(),stripTop+.5f,paint)
+            paint.shader=null
+            if(showStripDivider) {
+                paint.color=if(glassEdge!=null) 0x78F6FAFF else 0x38FFFFFF
+                paint.strokeWidth=context.dp(1).toFloat()
+                canvas.drawLine(0f,stripTop+.5f,width.toFloat(),stripTop+.5f,paint)
+            }
         }
         paint.color=GOLD
         paint.textSize = 19f * font; paint.isFakeBoldText = true

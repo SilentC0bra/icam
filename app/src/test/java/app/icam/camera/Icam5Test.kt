@@ -53,7 +53,6 @@ class Icam5Test {
         val preview=field<View>(activity,"preview"); val shutter=field<View>(activity,"shutter"); val zoom=field<View>(activity,"zoomRow")
         hideHints(activity); preview.setBackgroundColor(Color.rgb(110,120,131))
         render(root,"photo-native"); val shutterBounds=Rect(shutter.left,shutter.top,shutter.right,shutter.bottom)
-        val photoZoomY=zoom.top
         val dial=field<View>(activity,"zoomDial")
         for((mode,ratio,widthHeight) in listOf(Triple("PHOTO","NATIVE",.75f),Triple("PHOTO","SQUARE",1f),
             Triple("PHOTO","WIDE",9f/16f),Triple("PHOTO","UPRIGHT_WIDE",16f/9f),Triple("VIDEO","UPRIGHT_WIDE",16f/9f),Triple("VIDEO","STANDARD",.75f),Triple("PRO","SQUARE",1f))) {
@@ -62,8 +61,7 @@ class Icam5Test {
             assertEquals(shutterBounds,Rect(shutter.left,shutter.top,shutter.right,shutter.bottom))
             assertTrue(preview.width>=385)
             if(mode=="PHOTO") {
-                assertEquals(photoZoomY,zoom.top)
-                assertEquals(4,shutter.top-zoom.bottom)
+                assertEquals(if(ratio=="NATIVE" || ratio=="STANDARD") 24 else 4,shutter.top-zoom.bottom)
                 assertEquals(16,shutter.top-dial.bottom)
                 assertTrue(dial.bottom<=field<View>(activity,"exposure").top && dial.bottom<=field<View>(activity,"controls").top)
                 assertTrue((dial as ZoomDial).dockValueToStrip)
@@ -111,28 +109,48 @@ class Icam5Test {
         assertEquals(400,preview.width); assertEquals(225,preview.height)
         controller.pause().stop().destroy()
     }
-    @Test fun photoShowsTenTimesInsideTheStrip() {
+    @Test fun fourThreeReadoutIsOneSurfaceAndTheViewfinderClearsTheShutter() {
         val base=Robolectric.buildActivity(Activity::class.java).setup().get()
-        for(theme in listOf(CamTheme.BLACK,CamTheme.GLASS)) {
-            base.camPrefs().edit().putString("appearance",theme.name).putString("language","en").commit()
-            val controller=Robolectric.buildActivity(CameraActivity::class.java).create().start().resume().visible()
-            val a=controller.get(); val root=field<View>(a,"root")
-            val dial=field<ZoomDial>(a,"zoomDial"); val shutter=field<View>(a,"shutter")
-            hideHints(a); render(root,"photo-dial-layout")
-            field<View>(a,"preview").setBackgroundColor(Color.rgb(90,104,124))
-            field<View>(a,"zoomRow").visibility=View.INVISIBLE
-            dial.visibility=View.VISIBLE; dial.drawZoom(10f,1f,10f,listOf(1f,2f,5f,10f),"10×")
-            val screen=render(root,"photo-10x-docked-${theme.name.lowercase()}")
+        base.camPrefs().edit().putString("appearance",CamTheme.GLASS.name).putString("language","en").commit()
+        val controller=Robolectric.buildActivity(CameraActivity::class.java).create().start().resume().visible()
+        val a=controller.get(); val root=field<View>(a,"root")
+        val dial=field<ZoomDial>(a,"zoomDial"); val shutter=field<View>(a,"shutter")
+        val preview=field<View>(a,"preview"); val presets=field<ZoomStrip>(a,"zoomRow")
+        hideHints(a); render(root,"four-three-initial")
+        preview.setBackgroundColor(Color.rgb(90,104,124))
+        shutter.isEnabled=true
+        for(mode in listOf("PHOTO","PORTRAIT","VIDEO")) for(ratio in listOf("STANDARD","WIDE")) {
+            enumField(a,"currentMode",mode); enumField(a,"ratio",ratio); arrange(a)
+            val dock=ratio=="STANDARD" && mode!="VIDEO"
+            presets.visibility=View.VISIBLE
+            presets.removeAllViews()
+            listOf("1","2","5×").forEachIndexed { i,text ->
+                val chip=a.label(text,13f); chip.styleZoomPreset(i==2)
+                presets.addView(chip,android.widget.LinearLayout.LayoutParams(42,-1))
+            }
+            dial.visibility=View.INVISIBLE
+            render(root,"${mode.lowercase()}-${ratio.lowercase()}-presets")
+            assertEquals(if(mode=="PHOTO") (if(dock) 24 else 4) else 17,shutter.top-presets.bottom)
+            assertEquals(!dock,dial.showStripDivider)
+            if(!dock) continue
             assertTrue(dial.dockValueToStrip)
-            val x=dial.left+dial.width/2
-            val band=dial.bottom-ZoomDial.STRIP_HEIGHT_DP
+            assertEquals(400,preview.width); assertEquals(533,preview.height)
+            assertEquals(dial.bottom,preview.bottom)
+            assertEquals(16,shutter.top-preview.bottom)
+            assertTrue(preview.bottom<field<View>(a,"exposure").top && preview.bottom<field<View>(a,"controls").top)
+            presets.visibility=View.INVISIBLE
+            field<View>(a,"lowerScrim").alpha=0f
+            dial.visibility=View.VISIBLE; dial.drawZoom(10f,1f,10f,listOf(1f,2f,5f,10f),"10×")
+            val screen=render(root,"${mode.lowercase()}-standard-docked")
+            val x=dial.left+dial.width/2; val band=dial.bottom-ZoomDial.STRIP_HEIGHT_DP
             val activeTextPixels=(x-25..x+25).sumOf { col -> (band+4..dial.bottom-4).count { row -> screen.getPixel(col,row)==GOLD } }
             assertTrue("10× is visible inside the strip",activeTextPixels>50)
-            assertNotEquals(screen.getPixel(x-100,band-4),screen.getPixel(x-100,band))
+            val colors=(band-2..band+2).map { screen.getPixel(x-100,it) }
+            assertTrue("no bright divider across the strip",colors.zipWithNext().all { (a,b) -> abs(Color.red(a)-Color.red(b))<6 })
             assertNotEquals(screen.getPixel(x-100,dial.bottom-2),screen.getPixel(x-100,dial.bottom+2))
-            assertEquals(16,shutter.top-dial.bottom)
-            controller.pause().stop().destroy()
+            field<View>(a,"lowerScrim").alpha=1f
         }
+        controller.pause().stop().destroy()
     }
     @Test fun compactVideoGridKeepsEveryLabelAndTouchTargetInside() {
         val base=Robolectric.buildActivity(Activity::class.java).setup().get()
