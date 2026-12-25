@@ -1,0 +1,320 @@
+<resources>
+    <string name="cam_video_dab2f4" formatted="false">VIDEO</string>
+    <string name="cam_photo_7f8353" formatted="false">PHOTO</string>
+    <string name="cam_portrait_2452e3" formatted="false">PORTRAIT</string>
+    <string name="cam_night_3737cd" formatted="false">NIGHT</string>
+    <string name="cam_pano_118f23" formatted="false">PANO</string>
+    <string name="cam_docs_e67064" formatted="false">DOCS</string>
+    <string name="cam_pro_f3b218" formatted="false">PRO</string>
+    <string name="cam_video_bc17c1" formatted="false">Video</string>
+    <string name="cam_photo_d01d90" formatted="false">Photo</string>
+    <string name="cam_portrait_92b6b1" formatted="false">Portrait</string>
+    <string name="cam_night_1097b5" formatted="false">Night</string>
+    <string name="cam_panorama_434cb5" formatted="false">Panorama</string>
+    <string name="cam_documents_687c82" formatted="false">Documents</string>
+    <string name="cam_pro_66d0c5" formatted="false">Pro</string>
+    <string name="cam_camera_modes_361d39" formatted="false">Camera modes</string>
+    <string name="cam_camera_mode_c2ebfe" formatted="false">Camera mode</string>
+    <string name="cam_settings_c7f73b" formatted="false">Settings</string>
+    <string name="cam_appearance_41def7" formatted="false">Appearance</string>
+    <string name="cam_language_89b86a" formatted="false">Language</string>
+    <string name="cam_theme_a797e3" formatted="false">Theme</string>
+    <string name="cam_black_b406fb" formatted="false">Black</string>
+    <string name="cam_white_37619f" formatted="false">White</string>
+    <string name="cam_gray_4f9bef" formatted="false">Gray</string>
+    <string name="cam_liquid_glass_ff85a1" formatted="false">Liquid Glass</string>
+    <string name="cam_camera_controls_e97cf5" formatted="false">Camera controls</string>
+    <string name="cam_zoom_haptics_14df3a" formatted="false">Zoom haptics</string>
+    <string name="cam_zoom_mark_vibration_023750" formatted="false">Zoom mark vibration</string>
+    <string name="cam_grid_701c48" formatted="false">Grid</string>
+    <string name="cam_horizon_level_7ec414" formatted="false">Horizon level</string>
+    <string name="cam_remember_camera_mode_and_aspect_f27d0a" formatted="false">Remember camera mode and aspect</string>
+    <string name="cam_done_e9b450" formatted="false">Done</string>
+    <string name="cam_cancel_77dfd2" formatted="false">Cancel</string>
+    <string name="cam_edit_530164" formatted="false">Edit</string>
+    <string name="cam_auto_c614ba" formatted="false">Auto</string>
+    <string name="cam_on_e0049a" formatted="false">On</string>
+    <string name="cam_off_e3de5a" formatted="false">Off</string>
+    <string name="cam_reset_44c57a" formatted="false">Reset</string>
+    <string name="cam_none_6eef66" formatted="false">None</string>
+    <string name="cam_saved_c0ae8f" formatted="false">Saved</string>
+    <string name="cam_manual_4e836f" formatted="false">Manual</string>
+    <string name="cam_optional_0c6c41" formatted="false">Optional</string>
+    <string name="cam_finish_b74bde" formatted="false">Finish</string>
+    <string name="cam_discard_36fff6" formatted="false">Discard</string>
+    <string name="cam_keep_scanning_98d9cf" formatted="false">Keep scanning</string>
+    <string name="cam_take_photo_7ebd5d" formatted="false">Take photo</string>
+    <string name="cam_record_video_bcf2ff" formatted="false">Record video</string>
+    <string name="cam_stop_recording_ee0d9d" formatted="false">Stop recording</string>
+    <string name="cam_switch_camera_481df2" formatted="false">Switch camera</string>
+    <string name="cam_recent_captures_d9ac84" formatted="false">Recent captures</string>
+    <string name="cam_close_controls_134a2a" formatted="false">Close controls</string>
+    <string name="cam_quick_controls_b0a55d" formatted="false">Quick controls</string>
+    <string name="cam_camera_permission_is_needed_tap_here_t_b087ae" formatted="false">Camera permission is needed. Tap here to allow it.</string>
+    <string name="cam_starting_camera_c68ef6" formatted="false">Starting camera…</string>
+    <string name="cam_camera_unavailable_tap_to_retry_c46fa8" formatted="false">Camera unavailable. Tap to retry.</string>
+    <string name="cam_camera_stream_unavailable_tap_to_retry_a74ff0" formatted="false">Camera stream unavailable. Tap to retry.</string>
+    <string name="cam_this_mode_is_not_available_on_this_cam_88412a" formatted="false">This mode is not available on this camera.</string>
+    <string name="cam_finish_the_current_capture_before_swit_815a5e" formatted="false">Finish the current capture before switching modes.</string>
+    <string name="cam_ae_af_lock_9fd085" formatted="false">AE/AF LOCK</string>
+    <string name="cam_exposure_and_focus_locked_tap_to_unloc_b58c5e" formatted="false">Exposure and focus locked. Tap to unlock</string>
+    <string name="cam_close_gallery_3da207" formatted="false">Close gallery</string>
+    <string name="cam_zoom_9b3cbe" formatted="false">Zoom</string>
+    <string name="cam_zoom_s_7bcdb5">Zoom %s</string>
+    <string name="cam_zoom_1_s_current_2_s_cda5f1">Zoom %1$s, current %2$s</string>
+    <string name="cam_zoom_unavailable_on_this_camera_9d7e08" formatted="false">Zoom unavailable on this camera</string>
+    <string name="cam_aspect_e23719" formatted="false">ASPECT</string>
+    <string name="cam_aspect_ratio_4e077c" formatted="false">Aspect ratio</string>
+    <string name="cam_native_4fc6e7" formatted="false">Native</string>
+    <string name="cam_16_9_landscape_phone_upright_ddff5e" formatted="false">16:9 landscape · Phone upright</string>
+    <string name="cam_flash_8ec65e" formatted="false">FLASH</string>
+    <string name="cam_flash_b62482" formatted="false">Flash</string>
+    <string name="cam_flash_torch_f6abd2" formatted="false">Flash / Torch</string>
+    <string name="cam_flash_s_28b614">Flash %s</string>
+    <string name="cam_torch_s_64eade">Torch %s</string>
+    <string name="cam_grid_s_f76ce8">Grid %s</string>
+    <string name="cam_no_flash_on_this_camera_0cea6e" formatted="false">No flash on this camera</string>
+    <string name="cam_unable_to_change_the_torch_3108c6" formatted="false">Unable to change the torch</string>
+    <string name="cam_torch_762a32" formatted="false">TORCH</string>
+    <string name="cam_exposure_7bccaa" formatted="false">EXPOSURE</string>
+    <string name="cam_exposure_862ee3" formatted="false">Exposure</string>
+    <string name="cam_exposure_adjustment_unavailable_on_thi_65aaa6" formatted="false">Exposure adjustment unavailable on this camera</string>
+    <string name="cam_couldn_t_lock_focus_try_a_well_lit_sub_0084c2" formatted="false">Couldn\'t lock focus. Try a well-lit subject with detail.</string>
+    <string name="cam_focus_and_exposure_lock_aren_t_availab_e55873" formatted="false">Focus and exposure lock aren\'t available in this mode or on this camera</string>
+    <string name="cam_focus_and_exposure_lock_aren_t_availab_a6c154" formatted="false">Focus and exposure lock aren\'t available on this camera</string>
+    <string name="cam_this_camera_couldn_t_lock_exposure_5c5086" formatted="false">This camera couldn\'t lock exposure</string>
+    <string name="cam_grid_1e68f0" formatted="false">GRID</string>
+    <string name="cam_level_f481cc" formatted="false">LEVEL</string>
+    <string name="cam_no_motion_sensor_available_for_the_lev_f986db" formatted="false">No motion sensor available for the level</string>
+    <string name="cam_horizon_level_on_25c3b1" formatted="false">Horizon level on</string>
+    <string name="cam_horizon_level_off_a94073" formatted="false">Horizon level off</string>
+    <string name="cam_audio_1ab8ed" formatted="false">AUDIO</string>
+    <string name="cam_microphone_permission_is_offered_when__9e3d37" formatted="false">Microphone permission is offered when recording starts</string>
+    <string name="cam_quality_fb7c2e" formatted="false">QUALITY</string>
+    <string name="cam_video_quality_frame_rate_7a112b" formatted="false">Video quality &amp; frame rate</string>
+    <string name="cam_video_quality_and_frame_rate_s_f82636">Video quality and frame rate, %s</string>
+    <string name="cam_resolution_516aae" formatted="false">Resolution</string>
+    <string name="cam_no_selectable_resolutions_on_this_came_3e6808" formatted="false">No selectable resolutions on this camera.</string>
+    <string name="cam_that_resolution_is_unavailable_on_this_4aa4a7" formatted="false">That resolution is unavailable on this camera.</string>
+    <string name="cam_use_camera_frame_rate_12f1a8" formatted="false">Use camera frame rate</string>
+    <string name="cam_60_fps_41dd48" formatted="false">60 fps</string>
+    <string name="cam_60_export_366efb" formatted="false">60 export</string>
+    <string name="cam_native_60_fps_unavailable_8fb854" formatted="false">Native 60 fps unavailable</string>
+    <string name="cam_this_camera_cannot_record_60_fps_with__3a7910" formatted="false">This camera cannot record 60 fps with the selected settings. Record at the available rate, or also export a separate 60 fps file by repeating frames. The copy will not look smoother and the original is kept.</string>
+    <string name="cam_record_and_export_60_fps_b1f8c1" formatted="false">Record and export 60 fps</string>
+    <string name="cam_wait_for_the_current_60_fps_export_to__ce0f6d" formatted="false">Wait for the current 60 fps export to finish.</string>
+    <string name="cam_original_saved_exporting_a_separate_60_07602e" formatted="false">Original saved. Exporting a separate 60 fps copy…</string>
+    <string name="cam_60_fps_copy_saved_original_kept_d82249" formatted="false">60 fps copy saved. Original kept.</string>
+    <string name="cam_couldn_t_export_60_fps_the_original_is_99c2c9" formatted="false">Couldn\'t export 60 fps. The original is saved.</string>
+    <string name="cam_no_video_saved_wait_for_the_timer_befo_8f802c" formatted="false">No video saved. Wait for the timer before stopping.</string>
+    <string name="cam_can_t_create_video_file_2bf532" formatted="false">Can\'t create video file</string>
+    <string name="cam_video_couldn_t_be_saved_09bb49" formatted="false">Video couldn\'t be saved</string>
+    <string name="cam_video_couldn_t_start_206911" formatted="false">Video couldn\'t start</string>
+    <string name="cam_video_unavailable_d0baed" formatted="false">Video unavailable</string>
+    <string name="cam_video_preset_unavailable_using_another_aba551" formatted="false">Video preset unavailable. Using another supported setting.</string>
+    <string name="cam_video_saved_at_about_1_d_fps_2_d_fps_w_93ff34">Video saved at about %1$d fps. %2$d fps wasn\'t reached.</string>
+    <string name="cam_saved_at_1_d_2_d_3_s_wasn_t_available_caf962">Saved at %1$d×%2$d; %3$s wasn\'t available.</string>
+    <string name="cam_zoom_c66539" formatted="false">ZOOM</string>
+    <string name="cam_shutter_462dff" formatted="false">SHUTTER</string>
+    <string name="cam_shutter_speed_32e50d" formatted="false">Shutter speed</string>
+    <string name="cam_white_balance_bf8e64" formatted="false">WHITE BALANCE</string>
+    <string name="cam_white_balance_6933fd" formatted="false">White balance</string>
+    <string name="cam_daylight_5aaa21" formatted="false">Daylight</string>
+    <string name="cam_cloudy_44961b" formatted="false">Cloudy</string>
+    <string name="cam_shade_97389d" formatted="false">Shade</string>
+    <string name="cam_tungsten_c5746c" formatted="false">Tungsten</string>
+    <string name="cam_fluorescent_1941dd" formatted="false">Fluorescent</string>
+    <string name="cam_warm_fluorescent_a9e285" formatted="false">Warm fluorescent</string>
+    <string name="cam_twilight_6caad4" formatted="false">Twilight</string>
+    <string name="cam_focus_de5b5c" formatted="false">FOCUS</string>
+    <string name="cam_focus_distance_537912" formatted="false">Focus distance</string>
+    <string name="cam_closest_e596de" formatted="false">Closest</string>
+    <string name="cam_near_fcc451" formatted="false">Near</string>
+    <string name="cam_mid_range_a17d40" formatted="false">Mid-range</string>
+    <string name="cam_far_49b2cf" formatted="false">Far</string>
+    <string name="cam_infinity_0219fd" formatted="false">Infinity</string>
+    <string name="cam_peaking_0c89f5" formatted="false">PEAKING</string>
+    <string name="cam_choose_manual_focus_to_see_sharp_edges_bf4ebe" formatted="false">Choose manual focus to see sharp edges.</string>
+    <string name="cam_preset_f11cab" formatted="false">PRESET</string>
+    <string name="cam_pro_preset_319e9a" formatted="false">Pro preset</string>
+    <string name="cam_save_current_settings_0eaab9" formatted="false">Save current settings</string>
+    <string name="cam_load_saved_settings_345e98" formatted="false">Load saved settings</string>
+    <string name="cam_replace_saved_settings_408587" formatted="false">Replace saved settings</string>
+    <string name="cam_pro_preset_saved_for_this_camera_6ea3ea" formatted="false">Pro preset saved for this camera.</string>
+    <string name="cam_apply_or_reset_manual_settings_before__ff612c" formatted="false">Apply or reset manual settings before saving a preset.</string>
+    <string name="cam_some_saved_settings_are_unavailable_on_3cc556" formatted="false">Some saved settings are unavailable on this camera.</string>
+    <string name="cam_manual_settings_weren_t_confirmed_choo_ccd530" formatted="false">Manual settings weren\'t confirmed. Choose Auto to retry.</string>
+    <string name="cam_manual_controls_couldn_t_be_applied_79053c" formatted="false">Manual controls couldn\'t be applied</string>
+    <string name="cam_reset_the_manual_settings_before_captu_b1193a" formatted="false">Reset the manual settings before capturing</string>
+    <string name="cam_format_3f6103" formatted="false">FORMAT</string>
+    <string name="cam_photo_format_e574f2" formatted="false">Photo format</string>
+    <string name="cam_auto_50c3f1" formatted="false">AUTO</string>
+    <string name="cam_exit_pro_980862" formatted="false">Exit Pro</string>
+    <string name="cam_modes_6fc3ca" formatted="false">MODES</string>
+    <string name="cam_help_ee7929" formatted="false">HELP</string>
+    <string name="cam_exit_documents_59f437" formatted="false">Exit Documents</string>
+    <string name="cam_exit_panorama_4b9cb2" formatted="false">Exit panorama</string>
+    <string name="cam_timer_55af73" formatted="false">TIMER</string>
+    <string name="cam_timer_9d9cec" formatted="false">Timer</string>
+    <string name="cam_cancel_timer_9edc86" formatted="false">Cancel timer</string>
+    <string name="cam_3_seconds_aca351" formatted="false">3 seconds</string>
+    <string name="cam_5_seconds_76c664" formatted="false">5 seconds</string>
+    <string name="cam_10_seconds_9baf4b" formatted="false">10 seconds</string>
+    <string name="cam_styles_3ba2fc" formatted="false">STYLES</string>
+    <string name="cam_photo_styles_f3eb56" formatted="false">Photo styles</string>
+    <string name="cam_original_c0a806" formatted="false">Original</string>
+    <string name="cam_vivid_3b2f5b" formatted="false">Vivid</string>
+    <string name="cam_warm_63e498" formatted="false">Warm</string>
+    <string name="cam_cool_13cf34" formatted="false">Cool</string>
+    <string name="cam_mono_c5c553" formatted="false">Mono</string>
+    <string name="cam_burst_capture_62945d" formatted="false">Burst capture</string>
+    <string name="cam_burst_1_d_of_2_d_photos_saved_ad8f47">Burst: %1$d of %2$d photos saved</string>
+    <string name="cam_couldn_t_save_a_burst_photo_3d7512" formatted="false">Couldn\'t save a burst photo</string>
+    <string name="cam_burst_stopped_d_photos_saved_in_recent_36dcef">Burst stopped. %d photos saved in Recent captures.</string>
+    <string name="cam_d_burst_photos_saved_some_used_origina_679336">%d burst photos saved. Some used original colors.</string>
+    <string name="cam_d_photos_saved_in_one_burst_e97345">%d photos saved in one burst</string>
+    <string name="cam_can_t_create_photo_file_e607e8" formatted="false">Can\'t create photo file</string>
+    <string name="cam_can_t_create_photo_files_591e70" formatted="false">Can\'t create photo files</string>
+    <string name="cam_photo_couldn_t_be_captured_531b94" formatted="false">Photo couldn\'t be captured</string>
+    <string name="cam_photo_couldn_t_be_saved_check_storage__0e3e5a" formatted="false">Photo couldn\'t be saved. Check storage and try again.</string>
+    <string name="cam_capture_couldn_t_be_saved_d9e8fa" formatted="false">Capture couldn\'t be saved</string>
+    <string name="cam_saved_in_recent_captures_532073" formatted="false">Saved in Recent captures</string>
+    <string name="cam_saved_original_not_enough_memory_to_ap_ef1fb6" formatted="false">Saved original. Not enough memory to apply the style at full resolution.</string>
+    <string name="cam_raw_jpeg_capture_timed_out_no_files_we_c7fedb" formatted="false">RAW + JPEG capture timed out. No files were saved.</string>
+    <string name="cam_raw_jpeg_saved_in_recent_captures_375a3a" formatted="false">RAW + JPEG saved in Recent captures</string>
+    <string name="cam_no_captures_yet_8fd04c" formatted="false">No captures yet</string>
+    <string name="cam_adjustable_blur_people_df399b" formatted="false">Adjustable blur (people)</string>
+    <string name="cam_adjustable_blur_for_people_tap_for_pho_bc09ac" formatted="false">Adjustable blur for people • Tap for phone effect</string>
+    <string name="cam_adjustable_blur_for_people_after_captu_7e6466" formatted="false">Adjustable blur for people • After capture</string>
+    <string name="cam_phone_effect_fixed_strength_3e4742" formatted="false">Phone effect (fixed strength)</string>
+    <string name="cam_phone_effect_fixed_tap_for_adjustable__085b6a" formatted="false">Phone effect (fixed) • Tap for adjustable blur</string>
+    <string name="cam_phone_effect_fixed_blur_d3751a" formatted="false">Phone effect • Fixed blur</string>
+    <string name="cam_portrait_processing_222250" formatted="false">Portrait processing</string>
+    <string name="cam_using_on_device_portrait_for_people_on_33fc9a" formatted="false">Using on-device Portrait for people on this camera</string>
+    <string name="cam_preparing_portrait_7fd7a7" formatted="false">Preparing portrait…</string>
+    <string name="cam_move_the_slider_to_compare_the_backgro_4098a1" formatted="false">Move the slider to compare the background.</string>
+    <string name="cam_preview_couldn_t_apply_that_amount_try_ba2f41" formatted="false">Preview couldn\'t apply that amount. Try a lower strength or save without blur.</string>
+    <string name="cam_preview_unavailable_you_can_retake_or__b8003d" formatted="false">Preview unavailable. You can retake or save without blur.</string>
+    <string name="cam_couldn_t_save_with_blur_try_again_lowe_ce44ad" formatted="false">Couldn\'t save with blur. Try again, lower the strength, or choose Off.</string>
+    <string name="cam_no_person_detected_you_can_save_withou_da54dd" formatted="false">No person detected. You can save without blur.</string>
+    <string name="cam_not_enough_background_in_the_frame_you_0f6db3" formatted="false">Not enough background in the frame. You can save without blur.</string>
+    <string name="cam_not_enough_memory_for_full_resolution__92b1b3" formatted="false">Not enough memory for full-resolution blur. You can save without blur.</string>
+    <string name="cam_portrait_blur_isn_t_available_for_this_1d7915" formatted="false">Portrait blur isn\'t available for this photo. You can save without blur.</string>
+    <string name="cam_finding_the_person_in_the_photo_e56a31" formatted="false">Finding the person in the photo…</string>
+    <string name="cam_captured_portrait_preview_e0e6a2" formatted="false">Captured portrait preview</string>
+    <string name="cam_review_before_saving_6f92b7" formatted="false">Review before saving</string>
+    <string name="cam_background_blur_392dcc" formatted="false">Background blur</string>
+    <string name="cam_background_blur_strength_c65be7" formatted="false">Background blur strength</string>
+    <string name="cam_strong_cf8468" formatted="false">Strong</string>
+    <string name="cam_retake_164573" formatted="false">Retake</string>
+    <string name="cam_save_photo_9badd7" formatted="false">Save photo</string>
+    <string name="cam_saving_full_resolution_photo_b03cc2" formatted="false">Saving full-resolution photo…</string>
+    <string name="cam_portrait_saved_8768b6" formatted="false">Portrait saved</string>
+    <string name="cam_portrait_saved_in_recent_captures_d89343" formatted="false">Portrait saved in Recent captures</string>
+    <string name="cam_portrait_saved_without_the_selected_co_46d380" formatted="false">Portrait saved without the selected color style.</string>
+    <string name="cam_portrait_preview_failed_3f62d0" formatted="false">Portrait preview failed</string>
+    <string name="cam_documents_photograph_the_whole_page_a76b87" formatted="false">Documents • Photograph the whole page</string>
+    <string name="cam_scan_to_pdf_a17efd" formatted="false">Scan to PDF</string>
+    <string name="cam_photograph_a_page_then_drag_its_four_c_5b1c41" formatted="false">Photograph a page, then drag its four corners. Add more pages or export a PDF.</string>
+    <string name="cam_capture_document_page_48aece" formatted="false">Capture document page</string>
+    <string name="cam_can_t_create_scan_file_439e02" formatted="false">Can\'t create scan file</string>
+    <string name="cam_couldn_t_photograph_the_page_6f6c9b" formatted="false">Couldn\'t photograph the page</string>
+    <string name="cam_opening_page_30b880" formatted="false">Opening page…</string>
+    <string name="cam_opening_camera_photo_c2ad89" formatted="false">Opening camera photo…</string>
+    <string name="cam_adjust_page_eac33f" formatted="false">Adjust page</string>
+    <string name="cam_drag_the_four_corners_onto_the_edges_o_febb00" formatted="false">Drag the four corners onto the edges of the page.</string>
+    <string name="cam_page_boundary_drag_all_four_handles_on_53e84f" formatted="false">Page boundary. Drag all four handles onto the page corners.</string>
+    <string name="cam_reset_corners_176afc" formatted="false">Reset corners</string>
+    <string name="cam_corners_reset_24653a" formatted="false">Corners reset</string>
+    <string name="cam_straightening_page_340f15" formatted="false">Straightening page…</string>
+    <string name="cam_couldn_t_straighten_this_page_adjust_t_dce3a7" formatted="false">Couldn\'t straighten this page. Adjust the corners or retake the photo.</string>
+    <string name="cam_couldn_t_open_this_page_retake_the_pho_58331d" formatted="false">Couldn\'t open this page. Retake the photo.</string>
+    <string name="cam_add_page_03d2d3" formatted="false">Add page</string>
+    <string name="cam_page_added_5d9903" formatted="false">Page added</string>
+    <string name="cam_page_d_added_45e127">Page %d added</string>
+    <string name="cam_d_pages_export_pdf_to_finish_f8b3c4">%d pages • Export PDF to finish</string>
+    <string name="cam_d_pages_add_another_or_export_pdf_bdbf8c">%d pages • Add another or export PDF</string>
+    <string name="cam_discard_this_scan_f2a5c9" formatted="false">Discard this scan?</string>
+    <string name="cam_the_pages_in_this_scan_haven_t_been_sa_7d04ec" formatted="false">The pages in this scan haven\'t been saved as a PDF.</string>
+    <string name="cam_preparing_your_pdf_d54dd3" formatted="false">Preparing your PDF…</string>
+    <string name="cam_export_pdf_3dd7d5" formatted="false">Export PDF</string>
+    <string name="cam_no_pdf_file_picker_is_available_f69020" formatted="false">No PDF file picker is available</string>
+    <string name="cam_couldn_t_prepare_the_pdf_your_pages_ar_4da209" formatted="false">Couldn\'t prepare the PDF. Your pages are still here.</string>
+    <string name="cam_couldn_t_save_pdf_there_your_pages_are_d0b7f4" formatted="false">Couldn\'t save PDF there. Your pages are still here.</string>
+    <string name="cam_document_pdf_saved_d42d78" formatted="false">Document PDF saved</string>
+    <string name="cam_sweep_horizontally_edfc68" formatted="false">Sweep horizontally</string>
+    <string name="cam_hold_upright_take_overlapping_shots_th_8e1477" formatted="false">Hold upright. Take overlapping shots, then tap Finish.</string>
+    <string name="cam_hold_the_phone_upright_to_capture_a_pa_f1a25d" formatted="false">Hold the phone upright to capture a panorama frame</string>
+    <string name="cam_start_panorama_e83f11" formatted="false">Start panorama</string>
+    <string name="cam_start_panorama_hold_the_phone_upright_e5a779" formatted="false">Start panorama • Hold the phone upright</string>
+    <string name="cam_add_panorama_frame_d6b107" formatted="false">Add panorama frame</string>
+    <string name="cam_aligning_panorama_53c86c" formatted="false">Aligning panorama…</string>
+    <string name="cam_d_frames_finish_to_save_d09a35">%d frames • Finish to save</string>
+    <string name="cam_d_frames_turn_slowly_in_one_direction__479468">%d frames • Turn slowly in one direction. Keep about half of the last view.</string>
+    <string name="cam_can_t_create_panorama_frame_be2337" formatted="false">Can\'t create panorama frame</string>
+    <string name="cam_couldn_t_capture_this_frame_try_again_737779" formatted="false">Couldn\'t capture this frame. Try again.</string>
+    <string name="cam_try_another_frame_043a09" formatted="false">Try another frame</string>
+    <string name="cam_panorama_isn_t_available_on_this_camer_0c5a39" formatted="false">Panorama isn\'t available on this camera</string>
+    <string name="cam_panorama_saved_0323fc" formatted="false">Panorama saved</string>
+    <string name="cam_panorama_saved_in_recent_captures_1f72cd" formatted="false">Panorama saved in Recent captures</string>
+    <string name="cam_panorama_couldn_t_be_saved_5c1b44" formatted="false">Panorama couldn\'t be saved</string>
+    <string name="cam_couldn_t_match_the_overlap_hold_level__8b8b34" formatted="false">Couldn\'t match the overlap. Hold level and keep about half the last shot visible.</string>
+    <string name="cam_image_couldn_t_be_read_09f623" formatted="false">Image couldn\'t be read</string>
+    <string name="cam_keep_the_camera_level_and_try_that_fra_7e4747" formatted="false">Keep the camera level and try that frame again</string>
+    <string name="cam_keep_your_phone_upright_during_the_swe_a2b97b" formatted="false">Keep your phone upright during the sweep</string>
+    <string name="cam_newer_56b079" formatted="false">Newer</string>
+    <string name="cam_older_63f34d" formatted="false">Older</string>
+    <string name="cam_share_09ca55" formatted="false">Share</string>
+    <string name="cam_share_capture_f2cff1" formatted="false">Share capture</string>
+    <string name="cam_share_photo_69f7b7" formatted="false">Share photo</string>
+    <string name="cam_share_original_506d6b" formatted="false">Share original</string>
+    <string name="cam_share_jpeg_copy_without_location_9ef75f" formatted="false">Share JPEG copy without location</string>
+    <string name="cam_couldn_t_make_a_location_free_copy_not_ae9d4b" formatted="false">Couldn\'t make a location-free copy. Nothing shared.</string>
+    <string name="cam_can_t_share_this_capture_070c1a" formatted="false">Can\'t share this capture</string>
+    <string name="cam_delete_f6fdbe" formatted="false">Delete</string>
+    <string name="cam_delete_photo_8006a1" formatted="false">Delete photo?</string>
+    <string name="cam_delete_this_photo_0eeedf" formatted="false">Delete this photo</string>
+    <string name="cam_delete_this_photo_from_your_device_thi_97f671" formatted="false">Delete this photo from your device? This can\'t be undone.</string>
+    <string name="cam_delete_this_photo_s_jpeg_and_raw_files_752fd1" formatted="false">Delete this photo\'s JPEG and RAW files from your device? This can\'t be undone.</string>
+    <string name="cam_the_selected_photo_couldn_t_be_fully_d_4201f8" formatted="false">The selected photo couldn\'t be fully deleted.</string>
+    <string name="cam_photo_unavailable_9b5934" formatted="false">Photo unavailable</string>
+    <string name="cam_burst_9ce5d0" formatted="false">BURST</string>
+    <string name="cam_burst_review_ccf9ec" formatted="false">BURST REVIEW</string>
+    <string name="cam_d_photos_open_to_review_b4b294">%d photos · Open to review</string>
+    <string name="cam_photo_d_21c507">Photo %d</string>
+    <string name="cam_photo_1_d_of_2_d_3_d_selected_f79de8">Photo %1$d of %2$d · %3$d selected</string>
+    <string name="cam_select_859822" formatted="false">Select</string>
+    <string name="cam_selected_b0ecd4" formatted="false">✓ Selected</string>
+    <string name="cam_deselect_this_burst_photo_3b4842" formatted="false">Deselect this burst photo</string>
+    <string name="cam_select_this_burst_photo_70286d" formatted="false">Select this burst photo</string>
+    <string name="cam_open_burst_2db2d6" formatted="false">Open burst</string>
+    <string name="cam_burst_unavailable_73783f" formatted="false">Burst unavailable</string>
+    <string name="cam_keep_all_cbfb83" formatted="false">Keep all</string>
+    <string name="cam_all_burst_photos_kept_ba8894" formatted="false">All burst photos kept</string>
+    <string name="cam_keep_selected_6722c5" formatted="false">Keep selected</string>
+    <string name="cam_keep_selected_photos_3794a4" formatted="false">Keep selected photos?</string>
+    <string name="cam_keep_1_d_and_permanently_delete_2_d_ot_cdc6bc">Keep %1$d and permanently delete %2$d other photos?</string>
+    <string name="cam_couldn_t_remove_all_unselected_photos__98dc52" formatted="false">Couldn\'t remove all unselected photos. Check this burst again.</string>
+    <string name="cam_delete_burst_107009" formatted="false">Delete burst</string>
+    <string name="cam_delete_this_burst_9c9890" formatted="false">Delete this burst?</string>
+    <string name="cam_delete_this_entire_burst_d7ed06" formatted="false">Delete this entire burst</string>
+    <string name="cam_permanently_delete_d_photos_in_this_bu_21b237">Permanently delete %d photos in this burst? Other captures won\'t be affected.</string>
+    <string name="cam_burst_deleted_316421" formatted="false">Burst deleted</string>
+    <string name="cam_couldn_t_delete_the_whole_burst_review_d16b9f" formatted="false">Couldn\'t delete the whole burst. Review the remaining photos.</string>
+    <string name="cam_compare_8d105c" formatted="false">Compare</string>
+    <string name="cam_compare_burst_photos_561289" formatted="false">Compare burst photos</string>
+    <string name="cam_compare_selected_photos_fed7b1" formatted="false">Compare selected photos</string>
+    <string name="cam_select_two_photos_to_compare_959ca3" formatted="false">Select two photos to compare</string>
+    <string name="cam_pinch_to_zoom_drag_to_move_both_photos_a7e93c" formatted="false">Pinch to zoom, drag to move. Both photos use the same view.</string>
+    <string name="cam_reset_zoom_e57379" formatted="false">Reset zoom</string>
+    <string name="cam_couldn_t_open_both_photos_3d04d7" formatted="false">Couldn\'t open both photos.</string>
+    <string name="cam_saving_369c53" formatted="false">Saving</string>
+    <string name="cam_d_percent_6b39e3">%d percent</string>
+    <string name="cam_jpeg_quality_100_0592cc" formatted="false">JPEG quality 100</string>
+    <string name="cam_jpeg_quality_100_1_d_2_d_camera_stream_7f897f">JPEG quality 100 · %1$d × %2$d camera stream</string>
+    <string name="cam_60_fps_copy_61b475" formatted="false">60 FPS COPY</string>
+    <string name="cam_about">About</string>
+    <string name="cam_app_information">App information</string>
+    <string name="cam_developer">Developer</string>
+    <string name="cam_about_description">icam is a camera app for photos and video, with manual controls, portrait mode and document scanning.</string>
+</resources>

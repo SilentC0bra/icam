@@ -54,12 +54,13 @@ import kotlin.math.*
 class CameraActivity : ComponentActivity() {
     private enum class Mode(val label: String) { VIDEO("VIDEO"), PHOTO("PHOTO"), PORTRAIT("PORTRAIT"), NIGHT("NIGHT"), PANO("PANO"), DOCS("DOCS"), PRO("PRO") }
     private enum class Ratio(val label:String, val value:Rational?) {
-        NATIVE("Native",null), STANDARD("4:3", Rational(3,4)), SQUARE("1:1", Rational(1,1)), WIDE("16:9",Rational(9,16))
+        NATIVE("Native",null), STANDARD("4:3", Rational(3,4)), SQUARE("1:1", Rational(1,1)), WIDE("16:9",Rational(9,16)), UPRIGHT_WIDE("16:9 landscape · Phone upright", Rational(16,9))
     }
     private lateinit var root: FrameLayout
     private lateinit var preview: PreviewView
     private lateinit var framing: FramingOverlay
     private lateinit var horizon: HorizonView
+    private lateinit var peaking: FocusPeaking
     private lateinit var focusLockLabel: TextView
     private var holdGeneration=0
     private var exposureLocked=false
@@ -70,10 +71,15 @@ class CameraActivity : ComponentActivity() {
     private lateinit var bar: ModeStrip
     private lateinit var transitionCover: ImageView
     private lateinit var zoomRow: ZoomStrip
+    private lateinit var lowerScrim: View
     private lateinit var zoomDial: ZoomDial
+    private var liveGlass:LiveCameraGlass?=null
+    private var zoomVisible=false
     private var zoomPresets = emptyList<Float>()
     private var zoomSelected: Float? = null
     private var dialStart = 1f
+    private var dialHaptics = emptyList<Float>()
+    private var dialLabels = emptyList<Float>()
     private var dialValue: Float? = null
     private var dialFramePending = false
     private var zoomHaptics = true
@@ -100,9 +106,10 @@ class CameraActivity : ComponentActivity() {
     private lateinit var quickFlash: Glyph
     private lateinit var quickGrid: Glyph
     private lateinit var editShortcuts: TextView
+    private lateinit var settingsButton: Glyph
     private lateinit var gallery: FrameLayout
     private lateinit var thumb: ImageView
-    private lateinit var sheet: LinearLayout
+    private lateinit var sheet: FrostedControls
     private lateinit var glass: View
     private var lastLayoutW = 0
     private var lastLayoutH = 0
@@ -111,6 +118,7 @@ class CameraActivity : ComponentActivity() {
     private var currentMode = Mode.PHOTO
     private var outgoing: Bitmap? = null
     private var transitionToken=0
+    private var coverFading=false
     private var preferOemPortrait=false
     private var portraitStrength=32
     private class ReviewSession(val source:File,val style:PhotoStyle,var strength:Int,val view:PortraitReview) {
@@ -127,7 +135,16 @@ class CameraActivity : ComponentActivity() {
     private val disabledExtensions = mutableSetOf<Pair<Int,Int>>()
     private val videoCache = mutableMapOf<String,List<VideoChoice>>()
     private val disabledVideo = mutableSetOf<Pair<String,VideoChoice>>()
-    private val videoSelection = mutableMapOf<String,VideoChoice>()
+    private var videoQuality: Quality? = null
+    private var negotiatedQuality: Quality? = null
+    private var videoQualities:Map<Quality,android.util.Size> = emptyMap()
+    private var videoRate=VideoRate.AVAILABLE
+    private var recheck60=false
+    private var unsupportedDialog:android.app.AlertDialog?=null
+    companion object {
+        private val exportExecutor=Executors.newSingleThreadExecutor()
+        private val exportRunning=java.util.concurrent.atomic.AtomicBoolean(false)
+    }
     private var activeVideo: VideoChoice? = null
     private var cameraId: String? = null
     private var panoAvailable = false
@@ -144,6 +161,7 @@ class CameraActivity : ComponentActivity() {
     private var panoCount = 0 // UI state; Panorama itself is confined to io.
     private var proCaps = ProCaps()
     private var pro = ProSettings()
+    private var peakingEnabled=false
     private var rawPair = false
     private val rawUnavailable = mutableSetOf<String>()
     private var applyingPro = false
@@ -153,6 +171,21 @@ class CameraActivity : ComponentActivity() {
     private var manualReference: Pair<Int,Long>? = null
     private var ratio = Ratio.NATIVE
     private var nativeFrame = 4f/3f
+    private val uprightWide get() = ratio==Ratio.UPRIGHT_WIDE && currentMode in listOf(Mode.PHOTO,Mode.VIDEO)
+    private val aspectValues get() = when(currentMode) {
+        Mode.VIDEO, Mode.PHOTO -> Ratio.entries
+        Mode.PRO -> if(rawPair) listOf(Ratio.NATIVE) else Ratio.entries.dropLast(1)
+        Mode.PORTRAIT, Mode.NIGHT -> Ratio.entries.dropLast(1)
+        else -> listOf(Ratio.NATIVE)
+    }
+    private val effectiveRatio get() = ratio.takeIf { it in aspectValues } ?: Ratio.NATIVE
+    private val framingAspect get(): Rational = effectiveRatio.value ?: when(currentMode) {
+        Mode.VIDEO -> video?.resolutionInfo?.resolution?.let { Rational(min(it.width,it.height),max(it.width,it.height)) } ?: Rational(9,16)
+        Mode.DOCS, Mode.PANO -> Rational(3,4)
+        else -> Rational(10000,(10000*nativeFrame).roundToInt())
+    }
+    private val dockFourThreeZoom get() = currentMode in listOf(Mode.PHOTO,Mode.PORTRAIT) &&
+        abs(framingAspect.toFloat()-.75f)<.002f
     private var lens = CameraSelector.LENS_FACING_BACK
     private var flash = ImageCapture.FLASH_MODE_AUTO
     private var gridOn = false
@@ -186,7 +219,10 @@ class CameraActivity : ComponentActivity() {
     private val pdfTarget=registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> writeDocumentTarget(uri) }
     private val main by lazy { ContextCompat.getMainExecutor(this) }
 
+    override fun attachBaseContext(base:android.content.Context) = super.attachBaseContext(base.cameraLocaleContext())
+
     override fun onCreate(state:Bundle?) {
+        if(camTheme==CamTheme.WHITE) setTheme(R.style.AppThemeLight)
         super.onCreate(state)
         WindowCompat.setDecorFitsSystemWindows(window,false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -195,7 +231,16 @@ class CameraActivity : ComponentActivity() {
         levelEnabled=getPreferences(0).getBoolean("horizonLevel",false)
         zoomHaptics=getPreferences(0).getBoolean("zoomHaptics",true)
         portraitStrength=getPreferences(0).getInt("portraitStrength",32).coerceIn(0,100)
+        gridOn=camPrefs().getBoolean("gridEnabled",false)
+        peakingEnabled=camPrefs().getBoolean("peaking",false)
+        val remembered=camPrefs().getBoolean("rememberCamera",false)
+        ratio=(state?.getString("ratio") ?: camPrefs().getString("lastRatio",null).takeIf { remembered })
+            ?.let { value -> Ratio.entries.firstOrNull { it.name==value } } ?: Ratio.NATIVE
+        val fromShortcut=shortcutMode(intent)
+        currentMode=(state?.getString("mode") ?: fromShortcut?.name ?: camPrefs().getString("lastMode",null).takeIf { remembered })
+            ?.let { value -> Mode.entries.firstOrNull { it.name==value } } ?: Mode.PHOTO
         createUi()
+        framing.grid=gridOn
         preview.previewStreamState.observe(this) { state ->
             if(state==PreviewView.StreamState.STREAMING&&outgoing!=null) {
                 val token=transitionToken
@@ -235,6 +280,34 @@ class CameraActivity : ComponentActivity() {
             cacheDir.listFiles()?.filter { (it.name.startsWith("scan_")||it.name.startsWith("portrait_review_")||it.name.startsWith("burst_capture_"))&&it.lastModified()<old }?.forEach { it.delete() }
         }
     }
+    private fun shortcutMode(intent:Intent?) = when(intent?.action) {
+        "app.icam.camera.OPEN_VIDEO" -> Mode.VIDEO
+        "app.icam.camera.OPEN_PORTRAIT" -> Mode.PORTRAIT
+        "app.icam.camera.OPEN_DOCUMENTS" -> Mode.DOCS
+        else -> null
+    }
+    override fun onNewIntent(intent:Intent) {
+        super.onNewIntent(intent)
+        val mode=shortcutMode(intent) ?: return
+        if(viewer!=null || review!=null || docReview!=null || taking || recording!=null || stopping || docPages.isNotEmpty() || pano!=null) {
+            msg("Finish the current capture before switching modes."); return
+        }
+        setIntent(intent)
+        if(mode in modes()) switchTo(mode) else msg("This mode is not available on this camera.")
+    }
+    override fun onSaveInstanceState(state:Bundle) {
+        state.putString("mode",currentMode.name); state.putString("ratio",ratio.name)
+        super.onSaveInstanceState(state)
+    }
+    private fun rememberCamera() {
+        if(camPrefs().getBoolean("rememberCamera",false)) camPrefs().edit()
+            .putString("lastMode",currentMode.name).putString("lastRatio",ratio.name).apply()
+    }
+    private fun readToggles() {
+        zoomHaptics=camPrefs().getBoolean("zoomHaptics",true); levelEnabled=camPrefs().getBoolean("horizonLevel",false)
+        gridOn=camPrefs().getBoolean("gridEnabled",false); framing.grid=gridOn
+        rememberCamera(); refresh()
+    }
     private fun hideBars() {
         WindowInsetsControllerCompat(window,window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -243,6 +316,7 @@ class CameraActivity : ComponentActivity() {
     }
     override fun onWindowFocusChanged(hasFocus:Boolean) { super.onWindowFocusChanged(hasFocus); if(hasFocus) hideBars() }
     override fun onPause() {
+        liveGlass?.stop()
         cancelZoomGesture(); burstHold.cancel(); releaseBurst()
         super.onPause()
     }
@@ -260,12 +334,13 @@ class CameraActivity : ComponentActivity() {
         val unexported=stagedPdf; stagedPdf=null
         io.execute { leftovers.forEach { it.delete() }; unexported?.delete() }
         camera?.cameraInfo?.zoomState?.removeObservers(this)
+        unsupportedDialog?.dismiss(); peaking.close()
         io.execute { if(localRenderer.isInitialized()) portraitRenderer.close() }
         super.onDestroy()
     }
     private fun allowed(p:String) = ContextCompat.checkSelfPermission(this,p)==PackageManager.PERMISSION_GRANTED
     private fun setHint(text:String, actionable:Boolean = false) {
-        hint.text=text; hint.visibility = if(text.isEmpty()) View.GONE else View.VISIBLE
+        hint.text=word(text); hint.visibility = if(text.isEmpty()) View.GONE else View.VISIBLE
         hint.isClickable=actionable
         hint.setOnClickListener(if(actionable) View.OnClickListener {
             if (!allowed(Manifest.permission.CAMERA) && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
@@ -276,15 +351,17 @@ class CameraActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
-        sensorsActive=true; updateHorizon()
+        liveGlass?.start()
+        sensorsActive=true; refresh()
         if(::orientationEvents.isInitialized && orientationEvents.canDetectOrientation()) orientationEvents.enable()
         if(::hint.isInitialized && allowed(Manifest.permission.CAMERA) && provider==null && !binding) setupCamera()
     }
-    private fun msg(text:String) = Toast.makeText(this,text,Toast.LENGTH_SHORT).show()
+    private fun msg(text:String) = Toast.makeText(this,word(text),Toast.LENGTH_SHORT).show()
     private fun createUi() {
+        val palette=camTheme
         root=FrameLayout(this).apply {
-            setBackgroundColor(0xFF131313.toInt())
-            layoutDirection=View.LAYOUT_DIRECTION_LTR
+            background=palette.backdrop()
+            layoutDirection=if(camRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         }
         setContentView(root)
         root.setOnApplyWindowInsetsListener { _,insets ->
@@ -297,7 +374,7 @@ class CameraActivity : ComponentActivity() {
             arrange(true)
             insets
         }
-        mask=View(this).apply { background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xFF272929.toInt(),0xFF151615.toInt(),0xFF1B1B19.toInt())) }
+        mask=View(this)
         root.addView(mask,FrameLayout.LayoutParams(-1,-1))
         preview=PreviewView(this).apply { implementationMode=PreviewView.ImplementationMode.COMPATIBLE; scaleType=PreviewView.ScaleType.FILL_CENTER; setBackgroundColor(0xFF080808.toInt()) }
         root.addView(preview,FrameLayout.LayoutParams(1,1)); installGestures()
@@ -306,18 +383,25 @@ class CameraActivity : ComponentActivity() {
             importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         root.addView(transitionCover,FrameLayout.LayoutParams(1,1))
+        peaking=FocusPeaking(this,preview); root.addView(peaking,FrameLayout.LayoutParams(1,1))
         framing=FramingOverlay(this); root.addView(framing,FrameLayout.LayoutParams(1,1))
         horizon=HorizonView(this); root.addView(horizon,FrameLayout.LayoutParams(1,1))
+        lowerScrim=View(this).apply {
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            background=android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x00000000,0x24000000,0x70000000))
+        }
+        root.addView(lowerScrim,FrameLayout.LayoutParams(1,1))
         focusLockLabel=label("AE/AF LOCK",12f,GOLD).apply {
             background=pill(0xEE27241A.toInt(),dp(14).toFloat()); visibility=View.GONE
             accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
-            contentDescription="Exposure and focus locked. Tap to unlock"
+            contentDescription=word("Exposure and focus locked. Tap to unlock")
             setOnClickListener { unlockFocus() }
         }
         root.addView(focusLockLabel)
-        hint=label("",14f).apply { maxLines=3; setPadding(dp(14),dp(6),dp(14),dp(6)); background=pill(0xCE252525.toInt(),dp(18).toFloat()) }
+        hint=label("",14f,WHITE).apply { maxLines=3; setPadding(dp(14),dp(6),dp(14),dp(6)); background=pill(0xCE252525.toInt(),dp(18).toFloat()) }
         root.addView(hint)
-        info=label("",13f).apply { letterSpacing=.06f; background=pill(GLASS,dp(15).toFloat(),0x22FFFFFF) }
+        info=label("",13f,WHITE).apply { letterSpacing=.06f; background=pill(GLASS,dp(15).toFloat(),0x22FFFFFF) }
         root.addView(info)
         burstCounter=label("",13f,GOLD).apply {
             letterSpacing=.04f; background=pill(GLASS,dp(16).toFloat(),0x38FFFFFF)
@@ -325,11 +409,11 @@ class CameraActivity : ComponentActivity() {
         }
         root.addView(burstCounter)
         videoSettings=label("",11f).apply {
-            background=pill(GLASS,dp(14).toFloat(),0x40FFFFFF)
+            background=palette.surface(context,20)
             setOnClickListener { videoSettingsDialog() }
         }
         root.addView(videoSettings)
-        panoGuide=label("",13f).apply {
+        panoGuide=label("",13f,WHITE).apply {
             setPadding(dp(10),dp(4),dp(10),dp(4)); maxLines=3
             background=pill(0xD5252525.toInt(),dp(14).toFloat())
         }
@@ -363,8 +447,8 @@ class CameraActivity : ComponentActivity() {
         quickGrid=Glyph(this,"grid","Grid",false).apply { setOnClickListener { toggleGrid() }; setOnLongClickListener { toggleLevel(); true } }
         root.addView(shutter); root.addView(flip); root.addView(controls); root.addView(exposure); root.addView(quickFlash); root.addView(quickGrid)
         gallery=FrameLayout(this).apply {
-            background=pill(0xFF292927.toInt(),dp(32).toFloat(),0x55FFFFFF); outlineProvider=ViewOutlineProvider.BACKGROUND; clipToOutline=true
-            contentDescription="Recent captures"; setOnClickListener { openViewer() }
+            background=palette.surface(context,32); outlineProvider=ViewOutlineProvider.BACKGROUND; clipToOutline=true
+            contentDescription=word("Recent captures"); setOnClickListener { openViewer() }
         }
         gallery.addView(Glyph(this,"photo","",false).apply { importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO },FrameLayout.LayoutParams(-1,-1))
         thumb=CircleThumbnail(this).apply { scaleType=ImageView.ScaleType.CENTER_CROP }
@@ -379,17 +463,33 @@ class CameraActivity : ComponentActivity() {
         root.addView(zoomDial)
         zoomRow=ZoomStrip(this,::canDial,::beginDial,::dragDial,::endDial).apply {
             orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER
-            background=pill(0x5833332F,dp(24).toFloat())
+            background=palette.surface(context,24)
         }
         root.addView(zoomRow)
         glass=View(this).apply { setBackgroundColor(0x14000000); setOnClickListener { showControls(false) }; visibility=View.GONE }
         root.addView(glass,FrameLayout.LayoutParams(-1,-1))
-        sheet=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.TOP; background=pill(0xD2393937.toInt(),dp(42).toFloat(),0x6BFFFFFF); setPadding(dp(14),0,dp(14),dp(12)); isClickable=true; visibility=View.GONE }
+        sheet=FrostedControls(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.TOP; if(palette!=CamTheme.GLASS) background=palette.surface(context,35); setPadding(dp(14),0,dp(14),dp(12)); isClickable=true; visibility=View.GONE }
         root.addView(sheet)
         editShortcuts=label("Edit",12f).apply {
             background=pill(GLASS,dp(16).toFloat(),0x40FFFFFF); setOnClickListener { editShortcutsDialog() }; visibility=View.GONE
         }
         root.addView(editShortcuts)
+        settingsButton=Glyph(this,"gear","Settings").apply {
+            setOnClickListener { showCameraSettings(::readToggles,::recreate) }
+        }
+        root.addView(settingsButton)
+        if(palette==CamTheme.GLASS) {
+            liveGlass=LiveCameraGlass(preview) {
+                !binding && !taking && dialValue==null && outgoing==null && !bar.isMoving &&
+                    viewer==null && review==null && docReview==null
+            }.also { frost ->
+                zoomRow.background=frost.plate(zoomRow,dp(24).toFloat())
+                bar.background=frost.plate(bar,dp(27).toFloat())
+                gallery.background=frost.plate(gallery,dp(32).toFloat())
+                for(button in listOf(exposure,controls,flip,settingsButton))
+                    button.livePlate=frost.plate(button,dp(24).toFloat())
+            }
+        }
         root.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> arrange(false) }
         setHint("Starting camera…")
         refresh()
@@ -399,6 +499,7 @@ class CameraActivity : ComponentActivity() {
         if(w==0||h==0 || (!force && w==lastLayoutW && h==lastLayoutH)) return
         lastLayoutW=w; lastLayoutH=h
         val center=w/2
+        fun directional(x:Int)=if(camRtl) w-x else x
         val d=resources.displayMetrics.density
         val s=(w / (400f*d)).coerceIn(.72f,1.35f)*d
         fun u(n:Int)=(s*n).roundToInt()
@@ -410,46 +511,65 @@ class CameraActivity : ComponentActivity() {
         fun centered(v:View,y:Int,width:Int,height:Int=width) = centerAt(v,center,y,width,height)
         val baseline=h-max(u(55),cutoutBottom+u(27))
         val shutterY=baseline-u(96)
-        val frameTop=max(cutoutTop+u(56),(h*.145).roundToInt())
-        val standardH=(w*4f/3f).roundToInt()
-        val room=(h-frameTop-u(123)).coerceAtLeast(u(195))
-        val ratioH=when { currentMode==Mode.VIDEO -> (w*16f/9f).roundToInt(); ratio==Ratio.WIDE -> (w*16f/9f).roundToInt(); ratio==Ratio.SQUARE -> w; ratio==Ratio.STANDARD -> standardH; else -> (w*nativeFrame).roundToInt() }
-        val ph=min(room,ratioH)
-        val pw=if(ph==ratioH) w else (w*ph.toFloat()/ratioH).roundToInt()
-        val pfTop= if(ratio==Ratio.SQUARE && currentMode!=Mode.VIDEO) frameTop+(standardH-ph).coerceAtLeast(0)/2 else frameTop
-        val frameH=if(currentMode==Mode.DOCS) standardH else ratioH
-        val expanded=currentMode!=Mode.DOCS && (currentMode==Mode.VIDEO || ratio==Ratio.WIDE || (ratio==Ratio.NATIVE && nativeFrame>1.55f))
-        val realTop = if(currentMode==Mode.DOCS) frameTop else if(expanded) max(cutoutTop+u(27),pfTop-u(38)) else pfTop
-        val realHeight = if(expanded) min(ratioH, h-realTop-u(115)) else if(currentMode==Mode.DOCS) min(room,frameH) else ph
-        val realWidth = if(expanded) min(w, (w*realHeight.toFloat()/ratioH).roundToInt()) else if(currentMode==Mode.DOCS) min(w,(w*realHeight.toFloat()/frameH).roundToInt()) else pw
+        val zoomY=shutterY-u(77)
+        val shutterTop=shutterY-u(79)/2
+        val dockFourThree=dockFourThreeZoom
+        val photoZoom=currentMode==Mode.PHOTO
+        val dockReadout=photoZoom || dockFourThree
+        val dialBottom=if(dockReadout) shutterTop-u(16) else shutterY-u(47)
+        val large=currentMode!=Mode.DOCS && currentMode!=Mode.PANO
+        val frameTop=if(large) max(cutoutTop+u(62),(h*.101).roundToInt()) else max(cutoutTop+u(68),(h*.115).roundToInt())
+        val frameBottom=(if(dockFourThree) dialBottom else if(large) baseline-u(20) else zoomY-u(28)).coerceAtLeast(frameTop+1)
+        val box=CameraFrame.fit(if(large) w else w-2*u(8),frameTop,frameBottom,framingAspect.toFloat())
+        // Dock the whole 4:3 image boundary to the strip, not across the white shutter.
+        // Keep the original aspect and use full width if it fits above the capture row.
+        val realTop=if(dockFourThree) frameBottom-box.height else box.top
+        val realWidth=box.width
+        val realHeight=box.height
         place(preview,(w-realWidth)/2,realTop,realWidth,realHeight)
         place(transitionCover,(w-realWidth)/2,realTop,realWidth,realHeight)
+        place(peaking,(w-realWidth)/2,realTop,realWidth,realHeight)
         place(framing,(w-realWidth)/2,realTop,realWidth,realHeight)
         place(horizon,(w-realWidth)/2,realTop,realWidth,realHeight)
+        val scrimStart=max(realTop,zoomY-u(55))
+        val scrimHeight=realTop+realHeight-scrimStart
+        lowerScrim.visibility=if(large && scrimHeight>0) View.VISIBLE else View.GONE
+        if(scrimHeight>0) place(lowerScrim,(w-realWidth)/2,scrimStart,realWidth,scrimHeight)
         centered(focusLockLabel,realTop+u(if(currentMode==Mode.PORTRAIT) 101 else 21),u(132),u(32))
         centered(hint,realTop+realHeight/2,min(w-u(30),u(350)),u(78))
-        centered(info,max(cutoutTop+u(24),realTop-u(35)),u(84),u(31))
+        centered(info,cutoutTop+u(35),u(84),u(31))
         // The Photo counter is inside the preview, below the optional AE/AF lock badge.
-        // Flash/grid remain in their independent top controls, outside the preview.
+        // Camera buttons keep independent touch bounds as the preview expands.
         centered(burstCounter,realTop+u(61),u(90),u(28))
-        centerAt(videoSettings,u(52),max(cutoutTop+u(25),realTop-u(35)),u(94),u(36))
+        centerAt(videoSettings,directional(u(61)),cutoutTop+u(34),u(106),u(38))
+        centerAt(settingsButton,directional(w-u(32)),cutoutTop+u(34),u(46))
         centered(panoGuide,realTop+u(47),min(w-u(24),u(316)),u(68))
-        centerAt(quickFlash,center-u(21),realTop-u(35),u(38))
-        centerAt(quickGrid,center+u(21),realTop-u(35),u(38))
-        centerAt(editShortcuts,u(60),max(cutoutTop+u(23),u(27)),u(50),u(29))
+        centerAt(quickFlash,center-u(21),cutoutTop+u(35),u(38))
+        centerAt(quickGrid,center+u(21),cutoutTop+u(35),u(38))
+        val editWidth=if(currentMode==Mode.VIDEO) max(u(50),kotlin.math.ceil(editShortcuts.paint.measureText(editShortcuts.text.toString())).toInt()+u(10)) else u(50)
+        centerAt(editShortcuts,u(60),max(cutoutTop+u(23),u(27)),editWidth,u(29))
         centered(shutter,shutterY,u(79))
         val edge=(w*.143).roundToInt()
-        centerAt(exposure,edge,shutterY,u(50)); centerAt(controls,w-edge,shutterY,u(50))
+        centerAt(exposure,directional(edge),shutterY,u(50)); centerAt(controls,directional(w-edge),shutterY,u(50))
         centerAt(panoCancel,edge,shutterY,u(68),u(44)); centerAt(panoDone,w-edge,shutterY,u(68),u(44))
-        centerAt(gallery,edge,baseline,u(48)); centerAt(flip,w-edge,baseline,u(50))
+        centerAt(gallery,directional(edge),baseline,u(48)); centerAt(flip,directional(w-edge),baseline,u(50))
         centered(bar,baseline,min(u(225),w-2*edge-u(54)),u(47))
-        val zy=min(realTop+realHeight-u(33),shutterY-u(87))
-        zoomRow.layoutParams=FrameLayout.LayoutParams(-2,u(42),Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin=zy-u(21) }
-        val dialWidth=min(realWidth,w)
-        val dialHeight=min(u(145),realHeight)
-        val dialBottom=min(realTop+realHeight,shutterY-u(47))
+        val zoomHeight=u(42)
+        val zoomTop=when {
+            dockFourThree -> shutterTop-u(24)-zoomHeight
+            photoZoom && effectiveRatio!=Ratio.WIDE -> shutterTop-u(4)-zoomHeight
+            else -> zoomY-u(21)
+        }
+        zoomRow.layoutParams=FrameLayout.LayoutParams(-2,zoomHeight,Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin=zoomTop }
+        val dialWidth=if(dockFourThree) realWidth else w
+        zoomDial.dockValueToStrip=dockReadout
+        val dialHeight=u(124)+if(dockReadout) dp(ZoomDial.STRIP_HEIGHT_DP) else 0
         place(zoomDial,(w-dialWidth)/2,dialBottom-dialHeight,dialWidth,dialHeight)
-        val sh = min(u(362),h/2)
+        val sh = when {
+            currentMode==Mode.VIDEO -> min(u(323),(h*.57f).roundToInt())
+            camTheme==CamTheme.GLASS -> min(u(374),(h*.57f).roundToInt())
+            else -> min(u(456),(h*.62f).roundToInt())
+        }
         place(sheet,u(9),h-sh-max(cutoutBottom,u(10)),w-u(18),sh)
     }
     private fun setupCamera() {
@@ -475,6 +595,7 @@ class CameraActivity : ComponentActivity() {
     private fun useOemPortrait()=bokehSupported()&&(preferOemPortrait||!panoAvailable)
     private fun extensionMode()=when(currentMode){ Mode.PORTRAIT->ExtensionMode.BOKEH.takeIf { useOemPortrait() }; Mode.NIGHT->ExtensionMode.NIGHT; else->null }
     private fun availableVideo()=cameraId?.let { id -> videoCache[id].orEmpty().filter { id to it !in disabledVideo } }.orEmpty()
+    private fun targetQuality() = videoQuality?.takeIf { it in videoQualities } ?: negotiatedQuality?.takeIf { it in videoQualities } ?: videoQualities.keys.firstOrNull()
     private fun rawSupported()=proCaps.raw && cameraId !in rawUnavailable
     private fun flashAvailable()=camera?.cameraInfo?.hasFlashUnit()==true && currentMode in listOf(Mode.PHOTO,Mode.VIDEO)
     private fun alternateAvailable()=runCatching{ provider?.hasCamera(if(lens==CameraSelector.LENS_FACING_BACK) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA)==true }.getOrDefault(false)
@@ -495,6 +616,7 @@ class CameraActivity : ComponentActivity() {
         camera=null; photo=null; video=null; portraitUsingNative=false
         p.unbindAll()
         activeVideo=null
+        negotiatedQuality=null
         framing.clear()
         preview.setRenderEffectCompat(if(currentMode in listOf(Mode.VIDEO,Mode.PANO,Mode.PRO,Mode.DOCS)) PhotoStyle.ORIGINAL else captureStore.style)
         setHint(if(outgoing==null) "Starting camera…" else ""); refresh()
@@ -515,7 +637,7 @@ class CameraActivity : ComponentActivity() {
             if(requested!=currentMode) preview.setRenderEffectCompat(captureStore.style)
             val selector=extensionMode()?.let { extensions!!.getExtensionEnabledCameraSelector(base,it) } ?: base
             val rotation=preview.display?.rotation ?: Surface.ROTATION_0
-            val aspect=if(currentMode==Mode.VIDEO || ratio==Ratio.WIDE && currentMode !in listOf(Mode.PANO,Mode.PRO,Mode.DOCS)) AspectRatio.RATIO_16_9 else AspectRatio.RATIO_4_3
+            val aspect=if(currentMode==Mode.VIDEO || effectiveRatio==Ratio.WIDE) AspectRatio.RATIO_16_9 else AspectRatio.RATIO_4_3
             val preferred=AspectRatioStrategy(aspect,AspectRatioStrategy.FALLBACK_RULE_AUTO)
             fun buildPreview(): Preview {
                 val builder=Preview.Builder().setTargetRotation(rotation).setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(preferred).build())
@@ -530,33 +652,61 @@ class CameraActivity : ComponentActivity() {
                 return builder.build()
             }
             fun previewWithSurface()=buildPreview().apply { setSurfaceProvider(preview.surfaceProvider) }
+            fun bind(pre:Preview, capture:UseCase, viewport:Rational?):Camera {
+                if(viewport==null) return p.bindToLifecycle(this,selector,pre,capture)
+                val view=ViewPort.Builder(viewport,rotation).setScaleType(ViewPort.FILL_CENTER).build()
+                val group=UseCaseGroup.Builder().setViewPort(view).addUseCase(pre).addUseCase(capture).build()
+                return p.bindToLifecycle(this,selector,group)
+            }
+            val crop=effectiveRatio.value
+            fun bindVideo(input:VideoCapture<Recorder>, source:android.util.Size?):Camera {
+                input.targetRotation=if(uprightWide) rotation else physicalRotation
+                val frame=crop ?: source?.let { Rational(min(it.width,it.height),max(it.width,it.height)) }
+                return bind(previewWithSurface(),input,frame)
+            }
             if(currentMode==Mode.VIDEO){
-                activeVideo=null
                 val id=cameraId
+                videoQualities=CaptureCapabilities.videoQualities(baseInfo)
                 if(id!=null && id !in videoCache) videoCache[id]=CaptureCapabilities.video(baseInfo,::buildPreview)
                 val available=availableVideo()
-                val preferredChoice=id?.let { videoSelection[it] }?.takeIf { it in available }
-                if(preferredChoice!=null) {
+                val q=targetQuality()
+                val native=VideoRatePolicy.native60(available,q)
+                if(recheck60) videoRate=if(native!=null) VideoRate.NATIVE_60 else VideoRate.AVAILABLE
+                if(videoRate==VideoRate.NATIVE_60 && native==null) { recheck60=true; videoRate=VideoRate.AVAILABLE }
+                val requested=if(videoRate==VideoRate.NATIVE_60) native else
+                    available.filter { it.fps<60 }.let { VideoRatePolicy.fastest(it,q) }
+                if(requested!=null) {
                     try {
-                        val input=preferredChoice.video()
-                        val bound=p.bindToLifecycle(this,selector,previewWithSurface(),input)
-                        val size=input.resolutionInfo?.resolution
-                        check(size==preferredChoice.size) { "Video preset was not negotiated at the requested size" }
-                        camera=bound; video=input; activeVideo=preferredChoice
+                        val input=requested.video()
+                        val bound=bindVideo(input,requested.size)
+                        check(input.resolutionInfo?.resolution==requested.size) { "Requested video size was not negotiated" }
+                        camera=bound; video=input; activeVideo=requested; negotiatedQuality=requested.quality
                     } catch(e:Exception) {
                         Log.w("icam","Video preset unavailable",e)
-                        disabledVideo.add(id to preferredChoice); videoSelection.remove(id); p.unbindAll()
-                        msg("${preferredChoice.label} isn't available on this camera. Using Auto.")
+                        if(id!=null) disabledVideo.add(id to requested)
+                        p.unbindAll()
+                        if(requested.fps==60) { videoRate=VideoRate.AVAILABLE; recheck60=true }
                     }
                 }
                 if(camera==null){
-                    val choices=QualitySelector.fromOrderedList(listOf(Quality.UHD,Quality.FHD,Quality.HD,Quality.SD),FallbackStrategy.lowerQualityThan(Quality.SD))
+                    val requestedQuality=q?.let { listOf(it) } ?: qualityNames.keys.toList()
+                    val choices=QualitySelector.fromOrderedList(requestedQuality,FallbackStrategy.lowerQualityThan(requestedQuality.last()))
                     try {
-                        video=VideoCapture.withOutput(Recorder.Builder().setQualitySelector(choices).build())
-                        camera=p.bindToLifecycle(this,selector,previewWithSurface(),video)
+                        video=VideoCapture.Builder(Recorder.Builder().setQualitySelector(choices).build()).setMirrorMode(MirrorMode.MIRROR_MODE_ON_FRONT_ONLY).build()
+                        camera=bindVideo(checkNotNull(video),q?.let { videoQualities[it] })
                     } catch(e:Exception) {
-                        p.unbindAll(); video=VideoCapture.withOutput(Recorder.Builder().build())
-                        camera=p.bindToLifecycle(this,selector,previewWithSurface(),video)
+                        p.unbindAll(); video=VideoCapture.Builder(Recorder.Builder().build()).setMirrorMode(MirrorMode.MIRROR_MODE_ON_FRONT_ONLY).build()
+                        camera=bindVideo(checkNotNull(video),null)
+                    }
+                    negotiatedQuality=VideoRatePolicy.qualityFor(videoQualities,video?.resolutionInfo?.resolution)
+                }
+                if(videoQuality!=null && negotiatedQuality!=null && videoQuality!=negotiatedQuality) {
+                    videoQuality=negotiatedQuality; msg("That resolution is unavailable on this camera.")
+                }
+                if(recheck60 && camera!=null) {
+                    recheck60=false
+                    if(activeVideo?.fps!=60) ui.post {
+                        if(generation==bindingGeneration && !isDestroyed && recording==null) show60Fallback()
                     }
                 }
             } else {
@@ -571,8 +721,8 @@ class CameraActivity : ComponentActivity() {
                     .setResolutionSelector(chooseResolution(forceHigh))
                     .setOutputFormat(if(rawPair) ImageCapture.OUTPUT_FORMAT_RAW_JPEG else ImageCapture.OUTPUT_FORMAT_JPEG).build()
                 photo=buildPhoto(true)
-                try { camera=p.bindToLifecycle(this,selector,previewWithSurface(),photo) }
-                catch(e:IllegalArgumentException) { p.unbindAll(); photo=buildPhoto(false); camera=p.bindToLifecycle(this,selector,previewWithSurface(),photo) }
+                try { camera=bind(previewWithSurface(),checkNotNull(photo),crop) }
+                catch(e:IllegalArgumentException) { p.unbindAll(); photo=buildPhoto(false); camera=bind(previewWithSurface(),checkNotNull(photo),crop) }
                 portraitUsingNative=currentMode==Mode.PORTRAIT&&selector!==base
                 photo?.flashMode=if(flashAvailable()) flash else ImageCapture.FLASH_MODE_OFF
                 updateCaptureOrientation()
@@ -586,8 +736,9 @@ class CameraActivity : ComponentActivity() {
                     val id=cameraId
                     when {
                         currentMode==Mode.VIDEO && selected!=null && id!=null -> {
-                            disabledVideo.add(id to selected); videoSelection.remove(id)
-                            ui.post { if(generation==bindingGeneration) { msg("Video preset unavailable. Using another supported setting."); bindCamera() } }
+                            disabledVideo.add(id to selected)
+                            if(selected.fps==60) { videoRate=VideoRate.AVAILABLE; recheck60=true }
+                            ui.post { if(generation==bindingGeneration) { if(selected.fps!=60) msg("Video preset unavailable. Using another supported setting."); bindCamera() } }
                         }
                         currentMode==Mode.PRO && rawPair -> ui.post { if(generation==bindingGeneration) { revokeRaw(); bindCamera() } }
                         extensionMode()!=null -> ui.post { if(generation==bindingGeneration) { revokeExtension(); bindCamera() } }
@@ -621,12 +772,8 @@ class CameraActivity : ComponentActivity() {
         currentMode=Mode.PHOTO
     }
     private fun updateCaptureOrientation() {
-        photo?.targetRotation=if(currentMode==Mode.PANO) Surface.ROTATION_0 else physicalRotation
-        if(currentMode in listOf(Mode.PANO,Mode.PRO,Mode.DOCS)) return
-        ratio.value?.let { r ->
-            val sideways=physicalRotation==Surface.ROTATION_90||physicalRotation==Surface.ROTATION_270
-            photo?.setCropAspectRatio(if(sideways) Rational(r.denominator,r.numerator) else r)
-        }
+        photo?.targetRotation=if(currentMode==Mode.PANO || uprightWide) Surface.ROTATION_0 else physicalRotation
+        if(recording==null && !uprightWide) video?.targetRotation=physicalRotation
     }
     private fun failedCamera(e:Exception) {
         Log.e("icam","Unable to start camera",e)
@@ -638,6 +785,7 @@ class CameraActivity : ComponentActivity() {
         if(taking||ticks>0||recording!=null||stopping||binding||pano!=null||docPages.isNotEmpty()||!alternateAvailable()) return
         pro=ProSettings(); manualReference=null; rawPair=false
         lens=if(lens==CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+        if(currentMode==Mode.VIDEO) recheck60=videoRate!=VideoRate.AVAILABLE
         bindCamera()
     }
     private fun modes(): List<Mode> = buildList {
@@ -654,35 +802,41 @@ class CameraActivity : ComponentActivity() {
         if(m!=Mode.PRO && m !in modes()) return
         // Photo and the software portrait use the very same preview and full-resolution capture.
         val sameCamera=camera!=null && photo!=null && !useOemPortrait() && !portraitUsingNative &&
-            setOf(m,currentMode)==setOf(Mode.PHOTO,Mode.PORTRAIT)
-        if(!sameCamera) showPreviewCover()
+            setOf(m,currentMode)==setOf(Mode.PHOTO,Mode.PORTRAIT) && !uprightWide && ratio!=Ratio.UPRIGHT_WIDE
+        if(!sameCamera || liveGlass!=null) showPreviewCover(modeChange=true, sameCamera=sameCamera)
         if(currentMode==Mode.PRO){ pro=ProSettings(); manualReference=null; rawPair=false }
-        unlockFocus(); currentMode=m; showControls(false)
+        unlockFocus(); currentMode=m; rememberCamera(); showControls(false)
         if(!sameCamera) bindCamera()
         arrange(true); refresh()
     }
-    private fun showPreviewCover() {
+    private fun showPreviewCover(modeChange:Boolean=false,sameCamera:Boolean=false) {
         clearPreviewCover()
         if(preview.previewStreamState.value!=PreviewView.StreamState.STREAMING) return
-        val frame=runCatching { preview.bitmap }.getOrNull() ?: return
+        val softened=modeChange && liveGlass!=null && glassMotionEnabled()
+        if(sameCamera && !softened) return
+        // Reuse an already blurred, tiny preview frame; avoid a full-size capture on a mode tap.
+        val frame=if(softened) liveGlass?.frame?.copy(Bitmap.Config.ARGB_8888,false)
+            else runCatching { preview.bitmap }.getOrNull()
+        if(frame==null) return
         if(frame.width<2||frame.height<2) { frame.recycle(); return }
         outgoing=frame
-        transitionCover.setImageBitmap(frame); transitionCover.alpha=1f; transitionCover.visibility=View.VISIBLE
+        transitionCover.setImageBitmap(frame); transitionCover.alpha=if(sameCamera) .72f else 1f; transitionCover.visibility=View.VISIBLE
         val token=transitionToken
-        ui.postDelayed({ if(token==transitionToken) fadePreviewCover() },670)
+        ui.postDelayed({ if(token==transitionToken) fadePreviewCover() },if(sameCamera) 24L else 670L)
     }
     private fun fadePreviewCover() {
-        if(outgoing==null||transitionCover.alpha<.99f) return
+        if(outgoing==null||coverFading) return
+        coverFading=true
         val token=transitionToken
         transitionCover.animate().alpha(0f).setDuration(145).withEndAction { if(token==transitionToken) clearPreviewCover() }.start()
     }
     private fun clearPreviewCover() {
-        transitionToken++
+        transitionToken++; coverFading=false
         if(!::transitionCover.isInitialized) return
         transitionCover.animate().cancel(); transitionCover.setImageDrawable(null); transitionCover.visibility=View.GONE
         outgoing=null
     }
-    private fun swipeMode(dx:Float) { bar.stepBy(if(dx<0) 1 else -1) }
+    private fun swipeMode(dx:Float) { bar.stepBy(if((dx<0)!=camRtl) 1 else -1) }
     private fun installGestures() {
         var startX=0f; var startY=0f; var multi=false; var held=false; var expStart:Int?=null
         val hold=Runnable { if(!multi&&expStart==null){ held=true; focus(startX,startY,true) } }
@@ -802,15 +956,23 @@ class CameraActivity : ComponentActivity() {
         (listOf(low,1f,2f,5f,10f,20f,50f,high).filter { it in low..high }.distinct().sorted())
             .fold(mutableListOf<Float>()) { marks, n -> marks.apply { if(lastOrNull()?.let { n-it>=.075f } != false) add(n) } }
 
+    private fun dialTravel()=if(zoomDial.dockValueToStrip) 0f else dp(8).toFloat()
     private fun beginDial():Boolean {
         val z=camera?.cameraInfo?.zoomState?.value ?: return false
         if(!canDial()) return false
         dialStart=currentZoom.coerceIn(z.minZoomRatio,z.maxZoomRatio)
         dialValue=dialStart
-        zoomDial.drawZoom(dialStart,z.minZoomRatio,z.maxZoomRatio,zoomMarks(z.minZoomRatio,z.maxZoomRatio),zoomText(dialStart))
+        dialHaptics=zoomMarks(z.minZoomRatio,z.maxZoomRatio)
+        dialLabels=wholeZoomMarks(z.minZoomRatio,z.maxZoomRatio,dialHaptics)
+        zoomDial.drawZoom(dialStart,z.minZoomRatio,z.maxZoomRatio,dialLabels,zoomText(dialStart))
         zoomDial.animate().cancel(); zoomRow.animate().cancel()
-        zoomDial.alpha=0f; zoomDial.translationY=dp(8).toFloat(); zoomDial.visibility=View.VISIBLE
-        zoomDial.animate().alpha(1f).translationY(0f).setDuration(155).start()
+        if(zoomDial.dockValueToStrip) lowerScrim.alpha=0f
+        zoomDial.alpha=0f; zoomDial.translationY=dialTravel(); zoomDial.visibility=View.VISIBLE
+        val spring=liveGlass!=null && glassMotionEnabled()
+        zoomDial.pivotY=zoomDial.height.toFloat()
+        zoomDial.scaleX=1f; zoomDial.scaleY=if(spring) .975f else 1f
+        zoomDial.animate().alpha(1f).translationY(0f).scaleY(1f).setDuration(if(spring) 208L else 155L)
+            .setInterpolator(if(spring) glassSpring else null).start()
         // The pill keeps the original touch even while the dial crossfades into view.
         zoomRow.animate().alpha(0f).setDuration(110).start()
         return true
@@ -822,34 +984,57 @@ class CameraActivity : ComponentActivity() {
         val travel=(zoomDial.width*.35f).coerceIn(dp(96).toFloat(),dp(158).toFloat())
         val value=dialRatio(dialStart,dx,low,high,travel)
         if(abs(value-old)<.0005f) return
-        val marks=zoomMarks(low,high)
-        if(zoomHaptics && marks.any { mark -> (old<mark&&value>=mark)||(old>mark&&value<=mark) })
+        if(zoomHaptics && dialHaptics.any { mark -> (old<mark&&value>=mark)||(old>mark&&value<=mark) })
             zoomDial.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         dialValue=value
-        zoomDial.drawZoom(value,low,high,marks,zoomText(value))
+        zoomDial.drawZoom(value,low,high,dialLabels,zoomText(value))
         if(!dialFramePending) { dialFramePending=true; zoomDial.postOnAnimation(dialFrame) }
     }
     private fun endDial() {
         val value=dialValue ?: return
         zoomDial.removeCallbacks(dialFrame); dialFramePending=false
         dialValue=null; currentZoom=value; zoom(value)
-        zoomDial.animate().cancel(); zoomDial.animate().alpha(0f).translationY(dp(8).toFloat()).setDuration(150)
+        lowerScrim.alpha=1f
+        zoomDial.animate().cancel(); zoomDial.animate().alpha(0f).translationY(dialTravel()).setDuration(150).setInterpolator(null)
             .withEndAction { if(dialValue==null) zoomDial.visibility=View.INVISIBLE }.start()
-        zoomRow.animate().cancel(); zoomRow.animate().alpha(1f).setDuration(135).start()
+        zoomRow.animate().cancel()
+        if(zoomVisible) zoomRow.animate().alpha(1f).setDuration(135).start()
         updateZoom()
+    }
+    private fun setZoomVisibility(visible:Boolean) {
+        if(zoomVisible==visible && (visible || zoomRow.visibility==View.INVISIBLE)) return
+        // Mark the state before canceling the gesture, which may call endDial/updateZoom.
+        val changed=zoomVisible!=visible
+        zoomVisible=visible
+        if(!changed && !visible && !zoomRow.isEnabled) return
+        zoomRow.isEnabled=visible
+        if(!visible) cancelZoomGesture()
+        zoomRow.animate().cancel()
+        if(liveGlass==null || !glassMotionEnabled() || !zoomRow.isLaidOut) {
+            zoomRow.alpha=if(visible) 1f else 0f
+            zoomRow.visibility=if(visible) View.VISIBLE else View.INVISIBLE
+        } else if(visible) {
+            zoomRow.visibility=View.VISIBLE
+            zoomRow.animate().alpha(1f).setDuration(140).start()
+        } else {
+            zoomRow.animate().alpha(0f).setDuration(115).withEndAction {
+                if(!zoomVisible) zoomRow.visibility=View.INVISIBLE
+            }.start()
+        }
     }
     private fun updateZoom() {
         val state=camera?.cameraInfo?.zoomState?.value
         if(state==null||currentMode in listOf(Mode.PANO,Mode.DOCS)||opened){
-            cancelZoomGesture(); zoomRow.visibility=View.INVISIBLE; return
+            setZoomVisibility(false); return
         }
-        zoomRow.visibility=View.VISIBLE
+        setZoomVisibility(true)
         val low=state.minZoomRatio; val high=state.maxZoomRatio
         val presets=listOfNotNull(low.takeIf { it<.94f },1f.coerceIn(low,high),2f.takeIf { it in low..high },5f.takeIf { it in low..high }).distinct()
         if(presets!=zoomPresets) {
             cancelZoomGesture(); zoomPresets=presets; zoomRow.removeAllViews(); zoomSelected=null
             presets.forEachIndexed { index,n ->
                 val t=label("",12f).apply {
+                    if(camTheme==CamTheme.GLASS) setShadowLayer(dp(2).toFloat(),0f,dp(1).toFloat(),0xDD16161A.toInt())
                     setOnClickListener { zoom(n) }
                     setOnLongClickListener { zoomDialog(); true }
                 }
@@ -864,10 +1049,9 @@ class CameraActivity : ComponentActivity() {
             if(t.text!=text) t.text=text
             if(zoomSelected!=selected) {
                 t.isSelected=chosen
-                t.setTextColor(if(chosen) GOLD else WHITE)
-                t.background=if(chosen) pill(0xBB383530.toInt(),dp(23).toFloat(),0x38FFFFFF) else null
+                t.styleZoomPreset(chosen)
             }
-            val description=if(chosen) "Zoom ${zoomText(n)}, current ${zoomText(currentZoom)}" else "Zoom ${zoomText(n)}"
+            val description=if(chosen) word("Zoom %1\$s, current %2\$s",zoomText(n),zoomText(currentZoom)) else word("Zoom %s",zoomText(n))
             if(t.contentDescription!=description) t.contentDescription=description
             t.isEnabled=burst==null&&!binding
         }
@@ -875,6 +1059,7 @@ class CameraActivity : ComponentActivity() {
     }
     private fun refresh() {
         if(!::shutter.isInitialized) return
+        peaking.watch(sensorsActive && currentMode==Mode.PRO && peakingEnabled && pro.focus!=null && !taking && !binding && !opened && viewer==null)
         val active=recording!=null
         val busy=taking||burst!=null||stopping||ticks>0||binding||applyingPro
         val canCapture=if(currentMode==Mode.VIDEO) video!=null else photo!=null
@@ -882,13 +1067,15 @@ class CameraActivity : ComponentActivity() {
         val docStack=docs&&docPages.isNotEmpty()
         shutter.isEnabled=(canCapture&&!busy&&(!docs||docPages.size<DocumentScan.PAGE_LIMIT))||active||ticks>0||burst!=null
         shutter.video=currentMode==Mode.VIDEO; shutter.recording=active
-        shutter.contentDescription=when {
+        shutter.contentDescription=word(when {
             burst!=null -> "Burst capture"; active -> "Stop recording"; ticks>0 -> "Cancel timer"; currentMode==Mode.VIDEO -> "Record video"
             currentMode==Mode.PANO && pano==null -> "Start panorama"
             currentMode==Mode.PANO -> "Add panorama frame"
             docs -> "Capture document page"
             else -> "Take photo"
-        }
+        })
+        settingsButton.visibility=if(opened||active||pano!=null||docStack) View.GONE else View.VISIBLE
+        settingsButton.isEnabled=!busy
         flip.isEnabled=!busy&&!active&&!docStack&&pano==null&&alternateAvailable()
         gallery.isEnabled=!busy&&!active&&pano==null&&!docs; gallery.alpha=if(active||pano!=null) .45f else 1f
         controls.isEnabled=!busy&&!active&&pano==null&&!docStack
@@ -896,8 +1083,8 @@ class CameraActivity : ComponentActivity() {
         quickFlash.isEnabled=flashAvailable()&&!active&&!busy
         val torch=camera?.cameraInfo?.torchState?.value==TorchState.ON
         quickFlash.crossed=if(currentMode==Mode.VIDEO) !torch else flash==ImageCapture.FLASH_MODE_OFF
-        quickFlash.tint=if((currentMode==Mode.VIDEO&&torch)||(currentMode!=Mode.VIDEO&&flash==ImageCapture.FLASH_MODE_ON)) GOLD else WHITE
-        quickFlash.contentDescription=if(currentMode==Mode.VIDEO) "Torch ${if(torch) "On" else "Off"}" else "Flash ${flashLabel()}"
+        quickFlash.tint=if((currentMode==Mode.VIDEO&&torch)||(currentMode!=Mode.VIDEO&&flash==ImageCapture.FLASH_MODE_ON)) camTheme.accent else camTheme.text
+        quickFlash.contentDescription=if(currentMode==Mode.VIDEO) word("Torch %s",word(if(torch) "On" else "Off")) else word("Flash %s",word(flashLabel()))
         val settings=getPreferences(0)
         quickFlash.visibility=if(active||currentMode !in listOf(Mode.PHOTO,Mode.VIDEO)||!settings.getBoolean("quickFlash",true)) View.INVISIBLE else View.VISIBLE
         quickGrid.visibility=if(active||currentMode in listOf(Mode.PANO,Mode.DOCS)||!settings.getBoolean("quickGrid",true)) View.INVISIBLE else View.VISIBLE
@@ -909,40 +1096,41 @@ class CameraActivity : ComponentActivity() {
         panoGuide.visibility=if((currentMode==Mode.PANO||currentMode==Mode.PORTRAIT||docs)&&!opened&&canCapture&&!binding) View.VISIBLE else View.GONE
         panoGuide.isClickable=currentMode==Mode.PORTRAIT&&panoAvailable&&bokehSupported()&&!busy
         panoGuide.isFocusable=panoGuide.isClickable
-        panoGuide.text=when {
+        panoGuide.text=word(when {
             docs && docWriting -> "Preparing your PDF…"
             docs && taking -> "Opening page…"
             docs && docPages.isEmpty() -> "Documents • Photograph the whole page"
-            docs && docPages.size>=DocumentScan.PAGE_LIMIT -> "${docPages.size} pages • Export PDF to finish"
-            docs -> "${docPages.size} ${if(docPages.size==1) "page" else "pages"} • Add another or export PDF"
+            docs && docPages.size>=DocumentScan.PAGE_LIMIT -> word("%d pages • Export PDF to finish",docPages.size)
+            docs -> word("%d pages • Add another or export PDF",docPages.size)
             softwarePortrait()&&taking -> "Preparing portrait…"
             softwarePortrait()&&panoGuide.isClickable -> "Adjustable blur for people • Tap for phone effect"
             softwarePortrait() -> "Adjustable blur for people • After capture"
             currentMode==Mode.PORTRAIT -> if(panoGuide.isClickable) "Phone effect (fixed) • Tap for adjustable blur" else "Phone effect • Fixed blur"
             taking && pano!=null -> "Aligning panorama…"
             panoCount==0 -> "Start panorama • Hold the phone upright"
-            panoCount>=Panorama.LIMIT -> "$panoCount frames • Finish to save"
-            else -> "$panoCount ${if(panoCount==1) "frame" else "frames"} • Turn slowly in one direction. Keep about half of the last view."
-        }
+            panoCount>=Panorama.LIMIT -> word("%d frames • Finish to save",panoCount)
+            else -> word("%d frames • Turn slowly in one direction. Keep about half of the last view.",panoCount)
+        })
         panoDone.visibility=if(pano!=null&&panoCount>=2||docStack) View.VISIBLE else View.GONE
-        panoDone.text=if(docs) "Export PDF" else "Finish"
+        panoDone.text=word(if(docs) "Export PDF" else "Finish")
         panoDone.isEnabled=!taking; panoCancel.visibility=if(pano!=null||docStack) View.VISIBLE else View.GONE
         panoCancel.isEnabled=!docWriting
         focusLockLabel.visibility=if(confirmedLock&&!opened&&review==null&&docReview==null) View.VISIBLE else View.GONE
-        val choices=if(currentMode==Mode.VIDEO) availableVideo() else emptyList()
-        videoSettings.visibility=if(choices.isNotEmpty()&&!active&&!opened) View.VISIBLE else View.GONE
-        videoSettings.isEnabled=!busy
-        videoSettings.text=activeVideo?.let { "${it.name} · ${it.fps}" } ?: "Video · Auto"
-        videoSettings.contentDescription="Video quality and frame rate, ${activeVideo?.label ?: "Auto"}"
-        quickGrid.tint=if(gridOn) GOLD else WHITE
-        quickGrid.contentDescription="Grid ${if(gridOn) "On" else "Off"}"
+        videoSettings.visibility=if(currentMode==Mode.VIDEO&&!active&&!opened) View.VISIBLE else View.GONE
+        videoSettings.isEnabled=!busy && video!=null
+        val qualityName=negotiatedQuality?.let { qualityNames[it] } ?: word("Auto")
+        val frameRate=if(videoRate==VideoRate.EXPORT_60) word("60 export") else activeVideo?.fps?.toString() ?: word("Auto")
+        videoSettings.text="$qualityName · $frameRate"
+        videoSettings.contentDescription=word("Video quality and frame rate, %s", videoSettings.text.toString())
+        quickGrid.tint=if(gridOn) camTheme.accent else camTheme.text
+        quickGrid.contentDescription=word("Grid %s",word(if(gridOn) "On" else "Off"))
         info.visibility=if(active||ticks>0) View.VISIBLE else View.INVISIBLE
         if(ticks>0) info.text=ticks.toString()
         val liveBurst=burst
         burstCounter.visibility=if(liveBurst!=null) View.VISIBLE else View.GONE
         if(liveBurst!=null) {
             burstCounter.text="${liveBurst.count} / ${BurstStore.LIMIT}"
-            burstCounter.contentDescription="Burst: ${liveBurst.count} of ${BurstStore.LIMIT} photos saved"
+            burstCounter.contentDescription=word("Burst: %1\$d of %2\$d photos saved",liveBurst.count,BurstStore.LIMIT)
         }
         val listed=if(currentMode==Mode.PRO) listOf(Mode.PHOTO,Mode.PRO) else modes()
         bar.sync(listed.map { it.label },currentMode.label,!active&&!busy&&pano==null&&!opened&&!docStack)
@@ -965,28 +1153,35 @@ class CameraActivity : ComponentActivity() {
     private fun showControls(open:Boolean) {
         if(open&&(ticks>0||taking||burst!=null||recording!=null||stopping||pano!=null||docPages.isNotEmpty()||binding)) return
         opened=open; glass.visibility=if(open) View.VISIBLE else View.GONE; sheet.visibility=glass.visibility; editShortcuts.visibility=glass.visibility
-        if(open) { cancelZoomGesture(); fillSheet() }
+        if(open) { cancelZoomGesture(); sheet.freezeFrom(preview); fillSheet() } else sheet.clearFrost()
         refresh()
     }
     private data class Control(val label:String,val glyph:String,val value:String="",val click:()->Unit)
     private fun fillSheet() {
         sheet.removeAllViews()
-        val handle=View(this).apply { background=pill(0xA0FFFFFF.toInt(),dp(3).toFloat()); contentDescription="Close controls"; setOnClickListener { showControls(false) } }
+        val handle=View(this).apply { background=pill(0xA0FFFFFF.toInt(),dp(3).toFloat()); contentDescription=word("Close controls"); setOnClickListener { showControls(false) } }
         sheet.addView(handle,LinearLayout.LayoutParams(dp(36),dp(4)).apply{gravity=Gravity.CENTER_HORIZONTAL;topMargin=dp(11);bottomMargin=dp(14)})
         val list=when(currentMode){
             Mode.VIDEO -> buildList {
                 add(Control("TORCH","flash",if(camera?.cameraInfo?.torchState?.value==TorchState.ON) "On" else "Off",::toggleFlash))
                 add(Control("EXPOSURE","exposure","",::exposureDialog))
                 add(Control("GRID","grid",if(gridOn) "On" else "Off",::toggleGrid))
-                if(availableVideo().isNotEmpty()) add(Control("QUALITY","ratio",activeVideo?.label ?: "Auto",::videoSettingsDialog))
+                add(Control("QUALITY","ratio",videoSettings.text.toString(),::videoSettingsDialog))
                 add(Control("AUDIO","sound",if(allowed(Manifest.permission.RECORD_AUDIO)) "On" else "Optional") { msg("Microphone permission is offered when recording starts") })
                 add(Control("ZOOM","ratio",zoomText(currentZoom),::zoomDialog))
+                add(Control("ASPECT","ratio",effectiveRatio.label,::ratioDialog))
             }
             Mode.PRO -> buildList {
                 if(proCaps.iso!=null) add(Control("ISO","exposure",pro.iso?.toString() ?: "Auto",::isoDialog))
                 if(proCaps.time!=null) add(Control("SHUTTER","timer",pro.shutterNs?.let(::shutterLabel) ?: "Auto",::shutterDialog))
                 if(proCaps.whiteBalance.isNotEmpty()) add(Control("WHITE BALANCE","styles",CaptureCapabilities.whiteBalances[pro.whiteBalance] ?: "Auto",::whiteBalanceDialog))
                 if(proCaps.focusMax!=null) add(Control("FOCUS","focus",if(pro.focus==null) "Auto" else focusLabel(pro.focus!!),::manualFocusDialog))
+                if(!rawPair) add(Control("ASPECT","ratio",effectiveRatio.label,::ratioDialog))
+                if(proCaps.focusMax!=null) add(Control("PEAKING","focus",if(peakingEnabled) "On" else "Off") {
+                    peakingEnabled=!peakingEnabled; camPrefs().edit().putBoolean("peaking",peakingEnabled).apply()
+                    showControls(false); if(peakingEnabled && pro.focus==null) msg("Choose manual focus to see sharp edges.")
+                })
+                add(Control("PRESET","check",if(savedPro()!=null) "Saved" else "None",::proPresetDialog))
                 if(rawSupported()) add(Control("FORMAT","photo",if(rawPair) "RAW + JPEG" else "JPEG",::proFormatDialog))
                 add(Control("ZOOM","ratio",zoomText(currentZoom),::zoomDialog))
                 add(Control("AUTO","flash","Reset") { applyPro(ProSettings()); fillSheet() })
@@ -1007,38 +1202,80 @@ class CameraActivity : ComponentActivity() {
                 Control("TIMER","timer",if(countdown==0) "Off" else "${countdown}s",::timerDialog),
                 Control("EXPOSURE","exposure","",::exposureDialog),
                 Control("STYLES","styles",captureStore.style.label,::stylesDialog),
-                Control("ASPECT","ratio",ratio.label,::ratioDialog),
+                Control("ASPECT","ratio",effectiveRatio.label,::ratioDialog),
                 Control("GRID","grid",if(gridOn) "On" else "Off",::toggleGrid),
                 if(proCaps.available) Control("PRO","photo","Manual",{ switchTo(Mode.PRO) })
                 else Control("FORMAT","photo","JPEG") {
                     val res=photo?.resolutionInfo?.resolution
-                    msg(if(res==null) "JPEG quality 100" else "JPEG quality 100 · ${res.width} × ${res.height} camera stream")
+                    msg(if(res==null) "JPEG quality 100" else word("JPEG quality 100 · %1\$d × %2\$d camera stream",res.width,res.height))
                 }
             )
         }
-        (list+if(horizon.supported && currentMode !in listOf(Mode.PANO,Mode.DOCS)) listOf(Control("LEVEL","ratio",if(levelEnabled) "On" else "Off",::toggleLevel)) else emptyList()).chunked(3).forEach { values ->
+        val rows=(list+if(horizon.supported && currentMode !in listOf(Mode.PANO,Mode.DOCS)) listOf(Control("LEVEL","ratio",if(levelEnabled) "On" else "Off",::toggleLevel)) else emptyList()).chunked(3)
+        val compact=currentMode==Mode.VIDEO
+        val compactCellWidth=(sheet.layoutParams.width-sheet.paddingLeft-sheet.paddingRight)*27/100
+        val compactIcon=min(if(camTheme==CamTheme.GLASS) 43 else 49,
+            max(28,(((sheet.layoutParams.height-dp(41))/rows.size-dp(30))/resources.displayMetrics.density).toInt()))
+        rows.forEach { values ->
             val row=LinearLayout(this).apply{gravity=Gravity.CENTER;orientation=LinearLayout.HORIZONTAL}
             sheet.addView(row,LinearLayout.LayoutParams(-1,0,1f))
             values.forEach { item ->
-                val cell=LinearLayout(this).apply{gravity=Gravity.CENTER; orientation=LinearLayout.VERTICAL; contentDescription="${item.label} ${item.value}".trim(); setOnClickListener{item.click()}}
-                row.addView(cell,LinearLayout.LayoutParams(0,-1,1f))
-                cell.addView(Glyph(this,item.glyph,"",true).apply { importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO },LinearLayout.LayoutParams(dp(49),dp(49)))
-                cell.addView(label(item.label,10f).apply{letterSpacing=.09f;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},LinearLayout.LayoutParams(-1,dp(16)))
-                if(item.value.isNotEmpty()) cell.addView(label(item.value,9f,0xFFC9C9C6.toInt()).apply{importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},LinearLayout.LayoutParams(-1,dp(13)))
+                val cell=LinearLayout(this).apply{gravity=Gravity.CENTER; orientation=LinearLayout.VERTICAL; contentDescription="${word(item.label)} ${word(item.value)}".trim(); setOnClickListener{item.click()}}
+                row.addView(cell,if(compact) LinearLayout.LayoutParams(compactCellWidth,-1) else LinearLayout.LayoutParams(0,-1,1f))
+                val icon=if(compact) compactIcon else if(camTheme==CamTheme.GLASS) min(43,max(32,((sheet.layoutParams.height/resources.displayMetrics.density-48f)/(if(list.size+(if(horizon.supported) 1 else 0)>=10) 4 else 3)-28f).roundToInt())) else 49
+                cell.addView(Glyph(this,item.glyph,"",true).apply { importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO },LinearLayout.LayoutParams(dp(icon),dp(icon)))
+                fun compactLabel(text:String,size:Int,height:Int,color:Int):TextView = label(text,size.toFloat(),color).apply {
+                    maxLines=1
+                    setAutoSizeTextTypeUniformWithConfiguration(8,size,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+                    importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    cell.addView(this,LinearLayout.LayoutParams(-1,dp(height)))
+                }
+                if(compact) {
+                    compactLabel(item.label,10,17,camTheme.text).letterSpacing=if(camRtl) 0f else .05f
+                    compactLabel(item.value,9,13,camTheme.muted)
+                } else {
+                    cell.addView(label(item.label,10f).apply{letterSpacing=if(camRtl) 0f else .05f; maxLines=2;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},LinearLayout.LayoutParams(-1,dp(16)))
+                    if(item.value.isNotEmpty()) cell.addView(label(item.value,9f,camTheme.muted).apply{importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},LinearLayout.LayoutParams(-1,dp(13)))
+                }
             }
         }
     }
     private fun videoSettingsDialog() {
-        val id=cameraId ?: return
-        val choices=availableVideo()
-        if(currentMode!=Mode.VIDEO||choices.isEmpty()||binding||recording!=null||stopping) return
-        pick("Video quality & frame rate",(listOf("Auto")+choices.map { it.label }).toTypedArray(),choices.indexOf(activeVideo)+1) {
-            val chosen=choices.getOrNull(it-1)
-            if(chosen!=activeVideo) {
-                if(chosen==null) videoSelection.remove(id) else videoSelection[id]=chosen
-                bindCamera()
+        if(currentMode!=Mode.VIDEO || video==null || binding || recording!=null || stopping) return
+        pick("Video quality & frame rate",arrayOf("Resolution","Use camera frame rate","60 fps"),-1) {
+            when(it) {
+                0 -> resolutionDialog()
+                1 -> { videoRate=VideoRate.AVAILABLE; recheck60=false; bindCamera() }
+                2 -> request60()
             }
         }
+    }
+    private fun resolutionDialog() {
+        val list=videoQualities.keys.toList()
+        if(list.isEmpty()) { msg("No selectable resolutions on this camera."); return }
+        pick("Resolution",(listOf("Auto")+list.map { qualityNames.getValue(it) }).toTypedArray(),list.indexOf(videoQuality)+1) {
+            val prior=videoQuality
+            videoQuality=list.getOrNull(it-1)
+            if(prior!=videoQuality) { recheck60=videoRate!=VideoRate.AVAILABLE; bindCamera() }
+        }
+    }
+    private fun request60() {
+        val target=targetQuality()
+        if(VideoRatePolicy.native60(availableVideo(),target)!=null) {
+            videoQuality=target
+            videoRate=VideoRate.NATIVE_60; recheck60=false; bindCamera()
+        } else show60Fallback()
+    }
+    private fun show60Fallback() {
+        if(currentMode!=Mode.VIDEO || recording!=null || isFinishing || unsupportedDialog?.isShowing==true) return
+        unsupportedDialog=android.app.AlertDialog.Builder(this).setTitle(word("Native 60 fps unavailable"))
+            .setMessage(word("This camera cannot record 60 fps with the selected settings. Record at the available rate, or also export a separate 60 fps file by repeating frames. The copy will not look smoother and the original is kept."))
+            .setNegativeButton(word("Use camera frame rate")) { _,_ ->
+                videoRate=VideoRate.AVAILABLE; recheck60=false; refresh()
+            }.setPositiveButton(word("Record and export 60 fps")) { _,_ ->
+                videoRate=VideoRate.EXPORT_60; recheck60=false
+                showControls(false); refresh()
+            }.setNeutralButton(word("Cancel"),null).show()
     }
     private fun modeDialog() {
         val list=modes()
@@ -1065,6 +1302,32 @@ class CameraActivity : ComponentActivity() {
                 refresh()
             }
         },main)
+    }
+    private fun proKey()=cameraId?.let { "proPreset:$it" }
+    private fun savedPro():ProSettings? {
+        val source=proKey()?.let { camPrefs().getString(it,null) } ?: return null
+        return runCatching {
+            val j=org.json.JSONObject(source)
+            ProSettings(j.optInt("iso",-1).takeIf { it>=0 }, j.optLong("shutter",-1).takeIf { it>=0 },
+                j.optDouble("focus").takeIf { it.isFinite() && it>=0 }?.toFloat(),j.optInt("wb",-1).takeIf { it>=0 })
+        }.getOrNull()
+    }
+    private fun proPresetDialog() {
+        val key=proKey() ?: return
+        val stored=savedPro()
+        val options=if(stored==null) listOf("Save current settings") else listOf("Load saved settings","Replace saved settings")
+        pick("Pro preset",options.toTypedArray(),-1) { i ->
+            if(stored!=null && i==0) {
+                val adapted=ProSettings(stored.iso?.let { proCaps.iso?.clamp(it) },stored.shutterNs?.let { proCaps.time?.clamp(it) },
+                    stored.focus?.let { f -> proCaps.focusMax?.let { f.coerceIn(0f,it) } },stored.whiteBalance?.takeIf { it in proCaps.whiteBalance })
+                applyPro(adapted); if(adapted!=stored) msg("Some saved settings are unavailable on this camera.")
+            } else {
+                if(applyingPro || proNeedsConfirmation) { msg("Apply or reset manual settings before saving a preset."); return@pick }
+                val j=org.json.JSONObject().apply { put("iso",pro.iso); put("shutter",pro.shutterNs); put("focus",pro.focus?.toDouble()); put("wb",pro.whiteBalance) }
+                camPrefs().edit().putString(key,j.toString()).apply(); msg("Pro preset saved for this camera.")
+            }
+            if(opened) fillSheet()
+        }
     }
     private var proSequence=0
     private fun isoDialog() {
@@ -1105,25 +1368,27 @@ class CameraActivity : ComponentActivity() {
             if(rawPair!=(i==1)) { rawPair=i==1; bindCamera() }
         }
     }
-    private fun toggleGrid() { gridOn=!gridOn; framing.grid=gridOn; refresh(); if(opened) fillSheet() }
+    private fun toggleGrid() { gridOn=!gridOn; camPrefs().edit().putBoolean("gridEnabled",gridOn).apply(); framing.grid=gridOn; refresh(); if(opened) fillSheet() }
     private fun editShortcutsDialog() {
         val settings=getPreferences(0)
         val keys=arrayOf("quickFlash","quickGrid")
-        android.app.AlertDialog.Builder(this).setTitle("Quick controls")
-            .setMultiChoiceItems(arrayOf("Flash / Torch","Grid"),BooleanArray(keys.size){settings.getBoolean(keys[it],true)}) { _, index, value ->
+        android.app.AlertDialog.Builder(this).setTitle(word("Quick controls"))
+            .setMultiChoiceItems(arrayOf(word("Flash / Torch"),word("Grid")),BooleanArray(keys.size){settings.getBoolean(keys[it],true)}) { _, index, value ->
                 settings.edit().putBoolean(keys[index],value).apply()
-            }.setPositiveButton("Done") { _,_ -> showControls(false) }.show()
+            }.setPositiveButton(word("Done")) { _,_ -> showControls(false) }.show()
     }
     private fun pick(title:String,values:Array<String>,current:Int,chosen:(Int)->Unit) {
-        android.app.AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(values,current) { dialog,index -> dialog.dismiss(); chosen(index) }.setNegativeButton("Cancel",null).show()
+        android.app.AlertDialog.Builder(this).setTitle(word(title)).setSingleChoiceItems(values.map { word(it) }.toTypedArray(),current) { dialog,index -> dialog.dismiss(); chosen(index) }.setNegativeButton(word("Cancel"),null).show()
     }
     private fun timerDialog() {
         val values=listOf(0,3,5,10)
         pick("Timer",arrayOf("Off","3 seconds","5 seconds","10 seconds"),values.indexOf(countdown)) { countdown=values[it]; fillSheet() }
     }
     private fun ratioDialog() {
-        val r=Ratio.values()
-        pick("Aspect ratio",r.map{it.label}.toTypedArray(),ratio.ordinal) { i -> ratio=r[i]; bindCamera(); fillSheet() }
+        val r=aspectValues
+        pick("Aspect ratio",r.map{it.label}.toTypedArray(),r.indexOf(effectiveRatio)) { i ->
+            if(ratio!=r[i]) { ratio=r[i]; rememberCamera(); if(currentMode==Mode.VIDEO) recheck60=videoRate!=VideoRate.AVAILABLE; bindCamera(); fillSheet() }
+        }
     }
     private fun stylesDialog() {
         val list=PhotoStyle.values()
@@ -1154,18 +1419,18 @@ class CameraActivity : ComponentActivity() {
         val seek=SeekBar(this).apply { this.max=max; progress=initial }
         box.addView(seek,LinearLayout.LayoutParams(-1,dp(45)))
         seek.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
-            override fun onProgressChanged(v:SeekBar,p:Int,fromUser:Boolean) { text.text=format(p); if(fromUser) apply(p) }
+            override fun onProgressChanged(v:SeekBar,p:Int,fromUser:Boolean) { text.text=word(format(p)); if(fromUser) apply(p) }
             override fun onStartTrackingTouch(v:SeekBar) {}
             override fun onStopTrackingTouch(v:SeekBar) {}
         })
         if(showHaptics) box.addView(CheckBox(this).apply {
-            this.text="Zoom mark vibration"; isChecked=zoomHaptics
+            this.text=word("Zoom mark vibration"); isChecked=zoomHaptics
             setOnCheckedChangeListener { _, checked ->
                 zoomHaptics=checked
                 getPreferences(0).edit().putBoolean("zoomHaptics",checked).apply()
             }
         },LinearLayout.LayoutParams(-1,dp(48)))
-        android.app.AlertDialog.Builder(this).setTitle(title).setView(box).setPositiveButton("Done",null).setOnDismissListener{if(opened) fillSheet()}.show()
+        android.app.AlertDialog.Builder(this).setTitle(word(title)).setView(box).setPositiveButton(word("Done"),null).setOnDismissListener{if(opened) fillSheet()}.show()
     }
     private fun pressShutter() {
         if(ticks>0){ticks=0;refresh();return}
@@ -1250,9 +1515,9 @@ class CameraActivity : ComponentActivity() {
         val summary=when {
             session.count==0 && session.error -> "Couldn't save a burst photo"
             session.count==0 -> ""
-            session.error -> "Burst stopped. ${session.count} photos saved in Recent captures."
-            session.styleFallback -> "${session.count} burst photos saved. Some used original colors."
-            else -> "${session.count} ${if(session.count==1) "photo" else "photos"} saved in one burst"
+            session.error -> word("Burst stopped. %d photos saved in Recent captures.",session.count)
+            session.styleFallback -> word("%d burst photos saved. Some used original colors.",session.count)
+            else -> word("%d photos saved in one burst",session.count)
         }
         info.setTextColor(WHITE); refresh(); updateThumbnail()
         if(summary.isNotEmpty()) msg(summary)
@@ -1388,7 +1653,7 @@ class CameraActivity : ComponentActivity() {
                 session.adding=false
                 page.onSuccess {
                     docPages.add(it); closeDocReview()
-                    msg(if(docPages.size==1) "Page added" else "Page ${docPages.size} added")
+                    msg(if(docPages.size==1) "Page added" else word("Page %d added",docPages.size))
                 }.onFailure {
                     Log.w("icam","Couldn't straighten page",it)
                     session.view.update("Couldn't straighten this page. Adjust the corners or retake the photo.",true)
@@ -1398,10 +1663,10 @@ class CameraActivity : ComponentActivity() {
     }
     private fun confirmDiscardDocuments() {
         if(docPages.isEmpty()||docWriting||taking) return
-        android.app.AlertDialog.Builder(this).setTitle("Discard this scan?")
-            .setMessage("The pages in this scan haven't been saved as a PDF.")
-            .setNegativeButton("Keep scanning",null)
-            .setPositiveButton("Discard") { _,_ -> clearDocumentPages(); refresh() }.show()
+        android.app.AlertDialog.Builder(this).setTitle(word("Discard this scan?"))
+            .setMessage(word("The pages in this scan haven't been saved as a PDF."))
+            .setNegativeButton(word("Keep scanning"),null)
+            .setPositiveButton(word("Discard")) { _,_ -> clearDocumentPages(); refresh() }.show()
     }
     private fun clearDocumentPages() {
         val old=docPages.toList(); docPages.clear(); io.execute { old.forEach { it.delete() } }
@@ -1514,8 +1779,11 @@ class CameraActivity : ComponentActivity() {
         val useCase=video?:return
         if(recording!=null||stopping||isDestroyed) return
         val f=runCatching{File.createTempFile("capture_",".mp4",cacheDir)}.getOrElse{msg("Can't create video file");return}
-        useCase.targetRotation=physicalRotation
+        useCase.targetRotation=if(uprightWide) Surface.ROTATION_0 else physicalRotation
         val preset=activeVideo
+        val framed=effectiveRatio.value!=null
+        val duplicate=videoRate==VideoRate.EXPORT_60
+        if(duplicate && exportRunning.get()) { f.delete(); msg("Wait for the current 60 fps export to finish."); return }
         val cameraForVideo=cameraId
         val output=FileOutputOptions.Builder(f).build()
         try {
@@ -1536,7 +1804,7 @@ class CameraActivity : ComponentActivity() {
                     }
                     is VideoRecordEvent.Finalize -> {
                         recording=null; stopping=false; refresh()
-                        if(!event.hasError() || (event.error==VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE && f.length()>512L)) store(f,true,PhotoStyle.ORIGINAL,preset,cameraForVideo)
+                        if(!event.hasError() || (event.error==VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE && f.length()>512L)) store(f,true,PhotoStyle.ORIGINAL,preset,cameraForVideo,framed,duplicate)
                         else { f.delete(); Log.e("icam","Video error ${event.error}",event.cause); msg(if(event.error==VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA) "No video saved. Wait for the timer before stopping." else "Video couldn't be saved") }
                     }
                 }
@@ -1547,7 +1815,7 @@ class CameraActivity : ComponentActivity() {
     private fun stopRecording() {
         val r=recording?:return
         if(stopping) return
-        stopping=true; info.text="Saving"; r.stop(); refresh()
+        stopping=true; info.text=word("Saving"); r.stop(); refresh()
     }
     private fun hideCameraFromAccessibility() {
         sceneryAccessibility=ArrayList((0 until root.childCount).map { root.getChildAt(it).let { v -> v to v.importantForAccessibility } })
@@ -1656,12 +1924,15 @@ class CameraActivity : ComponentActivity() {
             }
         }
     }
-    private fun store(file:File,isVideo:Boolean,style:PhotoStyle,preset:VideoChoice?=null,forCamera:String?=null) {
+    private fun store(file:File,isVideo:Boolean,style:PhotoStyle,preset:VideoChoice?=null,forCamera:String?=null, framed:Boolean=false,duplicate:Boolean=false) {
+        val shouldExport=duplicate && exportRunning.compareAndSet(false,true)
         io.execute {
-            val mismatch=if(preset==null) null else videoMismatch(file,preset)
+            val mismatch=if(preset==null) null else videoMismatch(file,preset,framed)
             val result=runCatching { captureStore.save(file,isVideo,style) }
-            file.delete()
+            if(!shouldExport || result.isFailure) file.delete()
+            if(shouldExport && result.isSuccess) export60(file)
             runOnUiThread {
+                if(shouldExport && result.isFailure) exportRunning.set(false)
                 if(!isVideo) taking=false
                 if(isDestroyed) return@runOnUiThread
                 info.setTextColor(WHITE); refresh(); updateThumbnail()
@@ -1670,7 +1941,8 @@ class CameraActivity : ComponentActivity() {
                     if(it.plainFallback) msg("Saved original. Not enough memory to apply the style at full resolution.")
                     else if(!it.publicFile) msg("Saved in Recent captures")
                     if(mismatch!=null && forCamera!=null && preset!=null) {
-                        disabledVideo.add(forCamera to preset); videoSelection.remove(forCamera)
+                        disabledVideo.add(forCamera to preset)
+                        if(preset.fps==60) { videoRate=VideoRate.AVAILABLE; recheck60=true }
                         msg(mismatch)
                         if(currentMode==Mode.VIDEO && cameraId==forCamera && activeVideo==preset && recording==null) bindCamera()
                     }
@@ -1678,15 +1950,34 @@ class CameraActivity : ComponentActivity() {
             }
         }
     }
-    private fun videoMismatch(file:File,preset:VideoChoice):String? {
+    private fun export60(source:File) {
+        runOnUiThread { if(!isDestroyed) msg("Original saved. Exporting a separate 60 fps copy…") }
+        exportExecutor.execute {
+            var output:File?=null
+            val run=runCatching {
+                val copy=File.createTempFile("icam_export60_",".mp4",cacheDir).also { output=it }
+                VideoSixtyExport.transcode(source,copy)
+                captureStore.save(copy,true,PhotoStyle.ORIGINAL,videoExport60=true)
+            }
+            output?.delete(); source.delete()
+            runOnUiThread {
+                exportRunning.set(false)
+                if(!isDestroyed) {
+                    msg(if(run.isSuccess) "60 fps copy saved. Original kept." else "Couldn't export 60 fps. The original is saved.")
+                    if(run.isSuccess) updateThumbnail() else Log.w("icam","60 fps export failed",run.exceptionOrNull())
+                }
+            }
+        }
+    }
+    private fun videoMismatch(file:File,preset:VideoChoice,framed:Boolean):String? {
         val reader=MediaExtractor()
         return try {
             reader.setDataSource(file.absolutePath)
             val stream=(0 until reader.trackCount).firstOrNull { reader.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/")==true } ?: return null
             val f=reader.getTrackFormat(stream)
             val width=f.getInteger(MediaFormat.KEY_WIDTH); val height=f.getInteger(MediaFormat.KEY_HEIGHT)
-            if(!((width==preset.size.width && height==preset.size.height)||(height==preset.size.width && width==preset.size.height)))
-                return "Saved at ${width}×${height}; ${preset.label} wasn't available."
+            if(!framed && !((width==preset.size.width && height==preset.size.height)||(height==preset.size.width && width==preset.size.height)))
+                return word("Saved at %1\$d×%2\$d; %3\$s wasn't available.",width,height,preset.label)
             reader.selectTrack(stream)
             val first=reader.sampleTime
             var minUs=first; var maxUs=first; var samples=0
@@ -1697,7 +1988,7 @@ class CameraActivity : ComponentActivity() {
             val seconds=(maxUs-minUs)/1_000_000.0
             if(seconds<1.2 || samples<2) return null
             val actual=((samples-1)/seconds).roundToInt()
-            if(abs(actual-preset.fps)>max(3,preset.fps/12)) "Video saved at about $actual fps. ${preset.fps} fps wasn't reached." else null
+            if(abs(actual-preset.fps)>max(3,preset.fps/12)) word("Video saved at about %1\$d fps. %2\$d fps wasn't reached.",actual,preset.fps) else null
         } catch(e:Exception) { Log.w("icam","Couldn't inspect recording",e); null }
         finally { reader.release() }
     }

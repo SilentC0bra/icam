@@ -1,12 +1,18 @@
-# icam 5.0.0
+# icam 6.0.0
 
 A standalone Android camera app inspired by the iPhone 18 Pro Camera layout. The interface uses original vector shapes and does not include the reference screenshots, Apple assets, or Apple camera processing. Package `app.icam.camera`. Requires Android 8.0 or newer and a camera.
 
 ## Download
 
-Download the signed **`icam.apk`** from **Assets** on the [icam 5.0.0 release page](https://github.com/SilentC0bra/icam/releases/tag/v5.0.0). Use this APK, not a source archive or `icam-unsigned.apk`. If you already have icam, install the update without uninstalling first.
+Download the signed **`icam.apk`** from **Assets** on the [icam 6.0.0 release page](https://github.com/SilentC0bra/icam/releases/tag/v6.0.0). Use this APK, not a source archive or `icam-unsigned.apk`. If you already have icam, install the update without uninstalling first.
 
-The release page has the release notes and the source archive for this exact version. To build v5.0.0, use the `v5.0.0` tag rather than the default branch.
+The release page has the release notes and the source archive for this exact version. To build this exact source, use the `v6.0.0` tag.
+
+## What's new in 6.0.0
+
+- In upright 16:9, the Photo zoom bar now sits at the same height above the shutter as the Portrait zoom bar. Other aspect ratios are unchanged.
+- The expanded zoom dial labels every supported whole step from 1× to 10×. The thin horizontal divider in Photo is gone, and the compact zoom presets are unchanged.
+- In Liquid Glass, the zoom bar, mode picker and side buttons use a soft live blur with thin reflective edges. The mode picker and zoom arc settle with a light spring. The preview briefly softens when switching modes, and the zoom bar fades in and out.
 
 ## Open source
 
@@ -46,4 +52,4 @@ The signing command prompts for passwords in your terminal. Do not put them in a
 
 ## Signing updates
 
-The root `icam-unsigned.apk` is a historical signing input, not an installer or a v5 build. An update to the distributed APK must keep its package name and use the same signing certificate, recorded in `icam-release-certificate.sha256`. Never commit a signing key or password. The release-signing workflow does not run in this public repository.
+The root `icam-unsigned.apk` is a historical signing input, not an installer or a current release build. An update to the distributed APK must keep its package name and use the same signing certificate, recorded in `icam-release-certificate.sha256`. Never commit a signing key or password. The release-signing workflow does not run in this public repository.

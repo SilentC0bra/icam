@@ -144,10 +144,10 @@ internal class CaptureStore(private val context:Context) {
         add(item)
         return item
     }
-    fun save(file:File,video:Boolean,style:PhotoStyle): CaptureItem {
+    fun save(file:File,video:Boolean,style:PhotoStyle,videoExport60:Boolean=false): CaptureItem {
         val ext=if(video) "mp4" else "jpg"
         val mime=if(video) "video/mp4" else "image/jpeg"
-        val prefix=if(video) "VID" else "IMG"
+        val prefix=if(videoExport60) "VID_60FPS" else if(video) "VID" else "IMG"
         val name="${prefix}_${SimpleDateFormat("yyyyMMdd_HHmmss_SSS",Locale.US).format(Date())}.$ext"
         var temporary:File?=null
         try {
@@ -269,6 +269,9 @@ internal class GalleryView(context: Context, private val store:CaptureStore, ini
     private lateinit var deleteBurstAction: TextView
     private lateinit var toggleAction: TextView
     private lateinit var subtitle: TextView
+    private lateinit var compareAction:TextView
+    private var comparison: BurstCompareView?=null
+    private var comparing=false
     private var frames=emptyList<CaptureItem>()
     private var inspecting:String?=null
     private var framePosition=0
@@ -276,19 +279,19 @@ internal class GalleryView(context: Context, private val store:CaptureStore, ini
     private var deleting=false
     private var deleteDialog:android.app.AlertDialog?=null
     init {
-        setBackgroundColor(0xFF080808.toInt()); isClickable=true; isFocusable=true
+        background=context.camTheme.backdrop(); isClickable=true; isFocusable=true
         addView(media,LayoutParams(-1,-1).apply { topMargin=context.dp(86); bottomMargin=context.dp(144) })
-        subtitle=context.label("",12f,0xFFC9C9C6.toInt())
+        subtitle=context.label("",12f,context.camTheme.muted)
         addView(subtitle,LayoutParams(-1,context.dp(26),Gravity.TOP).apply { topMargin=context.dp(61); leftMargin=context.dp(16); rightMargin=context.dp(16) })
         addView(title,LayoutParams(-1,context.dp(46),Gravity.TOP).apply{topMargin=context.dp(27);leftMargin=context.dp(55); rightMargin=context.dp(55)})
-        addView(Glyph(context,"close","Close gallery").apply{setOnClickListener{ if(!back()) close() }}, LayoutParams(context.dp(45),context.dp(45),Gravity.TOP or Gravity.LEFT).apply{topMargin=context.dp(26);leftMargin=context.dp(9)})
+        addView(Glyph(context,"close","Close gallery").apply{setOnClickListener{ if(!back()) close() }}, LayoutParams(context.dp(45),context.dp(45),Gravity.TOP or Gravity.START).apply{topMargin=context.dp(26);marginStart=context.dp(9)})
         val actions=LinearLayout(context).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
         addView(actions,LayoutParams(-1,context.dp(60),Gravity.BOTTOM).apply {bottomMargin=context.dp(20)})
         val burstActions=LinearLayout(context).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER; setPadding(context.dp(8),0,context.dp(8),0) }
         addView(burstActions,LayoutParams(-1,context.dp(55),Gravity.BOTTOM).apply { bottomMargin=context.dp(80) })
         fun action(parent:LinearLayout, label:String,block:()->Unit): TextView {
             val button=context.label(label,13f).apply {
-                background=pill(0xFF292928.toInt(),context.dp(22).toFloat())
+                background=context.camTheme.surface(context,22)
                 setOnClickListener{if(!deleting) block()}
             }
             parent.addView(button,LinearLayout.LayoutParams(0,context.dp(43),1f).apply {marginStart=context.dp(5); marginEnd=context.dp(5)})
@@ -296,7 +299,7 @@ internal class GalleryView(context: Context, private val store:CaptureStore, ini
         }
         action(actions,"Newer") { step(-1) }
         shareAction=action(actions,"Share") { displayed()?.let(::share) }
-        deleteAction=action(actions,"Delete",::confirmDelete).apply { setTextColor(0xFFFF9E8D.toInt()); contentDescription="Delete this photo" }
+        deleteAction=action(actions,"Delete",::confirmDelete).apply { setTextColor(if(context.camTheme==CamTheme.WHITE) 0xFF971D19.toInt() else 0xFFFF9E8D.toInt()); contentDescription=context.word("Delete this photo") }
         toggleAction=action(actions,"Select") {
             if(inspecting!=null) displayed()?.let { frame ->
                 if(!selected.add(frame.name)) selected.remove(frame.name)
@@ -304,15 +307,50 @@ internal class GalleryView(context: Context, private val store:CaptureStore, ini
             }
         }
         action(actions,"Older") { step(1) }
-        reviewAction=action(burstActions,"Open burst",::openBurst).apply { setTextColor(GOLD) }
-        keepAllAction=action(burstActions,"Keep all") { leaveBurst(); Toast.makeText(context,"All burst photos kept",Toast.LENGTH_SHORT).show() }
-        keepSelectedAction=action(burstActions,"Keep selected",::confirmKeepSelected).apply { setTextColor(GOLD) }
+        reviewAction=action(burstActions,"Open burst",::openBurst).apply { setTextColor(context.camTheme.accent) }
+        keepAllAction=action(burstActions,"Keep all") { leaveBurst(); Toast.makeText(context,context.word("All burst photos kept"),Toast.LENGTH_SHORT).show() }
+        keepSelectedAction=action(burstActions,"Keep selected",::confirmKeepSelected).apply { setTextColor(context.camTheme.accent) }
         deleteBurstAction=action(burstActions,"Delete burst",::confirmDeleteBurst).apply {
-            setTextColor(0xFFFF9E8D.toInt()); contentDescription="Delete this entire burst"
+            setTextColor(if(context.camTheme==CamTheme.WHITE) 0xFF971D19.toInt() else 0xFFFF9E8D.toInt()); contentDescription=context.word("Delete this entire burst")
         }
+        compareAction=action(burstActions,"Compare",::compareBurst).apply { setTextColor(context.camTheme.accent) }
         load()
     }
+    private fun compareBurst() {
+        if(comparing || comparison!=null || selected.size!=2 || inspecting==null) return
+        val picks=frames.withIndex().filter { it.value.name in selected }
+        if(picks.size!=2) return
+        val key=inspecting; val names=selected.toSet(); comparing=true; showBurstControls()
+        executor.execute {
+            val first=runCatching { store.bitmap(picks[0].value,2560) }.getOrNull()
+            val second=runCatching { store.bitmap(picks[1].value,2560) }.getOrNull()
+            post {
+                comparing=false
+                if(!disposed && key==inspecting && names==selected) {
+                    showBurstControls()
+                    if(first!=null && second!=null) {
+                        val view=BurstCompareView(context,listOf(first,second),picks.map { it.index+1 },::closeComparison)
+                        comparison=view; addView(view,LayoutParams(-1,-1)); view.requestFocus(); return@post
+                    }
+                    Toast.makeText(context,context.word("Couldn't open both photos."),Toast.LENGTH_SHORT).show()
+                }
+                first?.recycle(); second?.recycle()
+            }
+        }
+    }
+    private fun closeComparison() { comparison?.let { removeView(it) }; comparison=null }
     private fun share(item:CaptureItem) {
+        if(item.video) { shareOriginal(item); return }
+        android.app.AlertDialog.Builder(context).setTitle(context.word("Share photo"))
+            .setItems(arrayOf(context.word("Share original"),context.word("Share JPEG copy without location"))) { _, i ->
+                if(i==0) shareOriginal(item) else executor.execute {
+                    val copy=runCatching { PrivatePhotoShare.copy(context,item.uri) }
+                    post { if(!disposed) copy.onSuccess { safe -> shareOriginal(item.copy(uri=safe,raw=null)) }
+                        .onFailure { Toast.makeText(context,context.word("Couldn't make a location-free copy. Nothing shared."),Toast.LENGTH_SHORT).show() } }
+                }
+            }.setNegativeButton(context.word("Cancel"),null).show()
+    }
+    private fun shareOriginal(item:CaptureItem) {
         val type=if(item.video) "video/mp4" else "image/jpeg"
         val send=if(item.raw==null) Intent(Intent.ACTION_SEND).apply {
             this.type=type; putExtra(Intent.EXTRA_STREAM,item.uri); clipData=ClipData.newUri(context.contentResolver,item.name,item.uri)
@@ -321,8 +359,8 @@ internal class GalleryView(context: Context, private val store:CaptureStore, ini
             clipData=ClipData.newUri(context.contentResolver,item.name,item.uri).apply { addItem(ClipData.Item(item.raw)) }
         }
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        runCatching { context.startActivity(Intent.createChooser(send,"Share capture")) }
-            .onFailure { Toast.makeText(context,"Can't share this capture",Toast.LENGTH_SHORT).show() }
+        runCatching { context.startActivity(Intent.createChooser(send,context.word("Share capture"))) }
+            .onFailure { Toast.makeText(context,context.word("Can't share this capture"),Toast.LENGTH_SHORT).show() }
     }
     private fun displayed() = if(inspecting==null) items.getOrNull(position) else frames.getOrNull(framePosition)
     private fun step(delta:Int) {
@@ -338,7 +376,7 @@ internal class GalleryView(context: Context, private val store:CaptureStore, ini
     private fun openBurst() {
         val id=items.getOrNull(position)?.burstId ?: return
         frames=store.bursts.frames(id)
-        if(frames.isEmpty()) { Toast.makeText(context,"Burst unavailable",Toast.LENGTH_SHORT).show(); return }
+        if(frames.isEmpty()) { Toast.makeText(context,context.word("Burst unavailable"),Toast.LENGTH_SHORT).show(); return }
         inspecting=id; framePosition=0; selected.clear(); load()
     }
     private fun leaveBurst() {
@@ -352,6 +390,7 @@ internal class GalleryView(context: Context, private val store:CaptureStore, ini
         load()
     }
     fun back():Boolean {
+        if(comparison!=null) { closeComparison(); return true }
         if(deleting) return true
         if(inspecting==null) return false
         leaveBurst(); return true
@@ -359,13 +398,13 @@ internal class GalleryView(context: Context, private val store:CaptureStore, ini
     private fun confirmKeepSelected() {
         val id=inspecting ?: return
         if(deleting||selected.isEmpty()||deleteDialog?.isShowing==true) return
-        if(selected.size==frames.size) { leaveBurst(); Toast.makeText(context,"All burst photos kept",Toast.LENGTH_SHORT).show(); return }
+        if(selected.size==frames.size) { leaveBurst(); Toast.makeText(context,context.word("All burst photos kept"),Toast.LENGTH_SHORT).show(); return }
         val keep=selected.toSet()
         val reviewed=frames.map { it.name }.toSet()
         val remove=reviewed.size-keep.size
-        val dialog=android.app.AlertDialog.Builder(context).setTitle("Keep selected photos?")
-            .setMessage("Keep ${keep.size} and permanently delete $remove ${if(remove==1) "unselected photo" else "unselected photos"} from this burst?")
-            .setNegativeButton("Cancel",null).setPositiveButton("Keep selected") { _,_ ->
+        val dialog=android.app.AlertDialog.Builder(context).setTitle(context.word("Keep selected photos?"))
+            .setMessage(context.word("Keep %1\$d and permanently delete %2\$d other photos?",keep.size,remove))
+            .setNegativeButton(context.word("Cancel"),null).setPositiveButton(context.word("Keep selected")) { _,_ ->
                 if(disposed||deleting||inspecting!=id) return@setPositiveButton
                 deleting=true; showBurstControls()
                 executor.execute {
@@ -376,7 +415,7 @@ internal class GalleryView(context: Context, private val store:CaptureStore, ini
                             deleting=false; leaveBurst()
                             val feedback=if(result.getOrNull()==0) "${keep.size} ${if(keep.size==1) "photo" else "photos"} kept" else
                                 "Couldn't remove all unselected photos. Check this burst again."
-                            Toast.makeText(context,feedback,Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context,context.word(feedback),Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -390,9 +429,9 @@ internal class GalleryView(context: Context, private val store:CaptureStore, ini
         if(deleting||frames.isEmpty()||deleteDialog?.isShowing==true) return
         val reviewed=frames.map { it.name }.toSet()
         val count=reviewed.size
-        val dialog=android.app.AlertDialog.Builder(context).setTitle("Delete this burst?")
-            .setMessage("Permanently delete ${if(count==1) "the photo" else "all $count photos"} in this burst? Other captures won't be affected.")
-            .setNegativeButton("Cancel",null).setPositiveButton("Delete burst") { _,_ ->
+        val dialog=android.app.AlertDialog.Builder(context).setTitle(context.word("Delete this burst?"))
+            .setMessage(context.word("Permanently delete %d photos in this burst? Other captures won't be affected.",count))
+            .setNegativeButton(context.word("Cancel"),null).setPositiveButton(context.word("Delete burst")) { _,_ ->
                 if(disposed||deleting||inspecting!=id) return@setPositiveButton
                 deleting=true; showBurstControls()
                 executor.execute {
@@ -402,7 +441,7 @@ internal class GalleryView(context: Context, private val store:CaptureStore, ini
                         if(!disposed){
                             deleting=false; leaveBurst()
                             val feedback=if(result.getOrNull()==0) "Burst deleted" else "Couldn't delete the whole burst. Review the remaining photos."
-                            Toast.makeText(context,feedback,Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context,context.word(feedback),Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -422,14 +461,18 @@ internal class GalleryView(context: Context, private val store:CaptureStore, ini
         toggleAction.visibility=keepAllAction.visibility
         keepSelectedAction.isEnabled=selected.isNotEmpty()&&!deleting
         keepSelectedAction.alpha=if(keepSelectedAction.isEnabled) 1f else .44f
+        compareAction.visibility=keepAllAction.visibility
+        compareAction.isEnabled=selected.size==2&&!deleting&&!comparing
+        compareAction.alpha=if(compareAction.isEnabled) 1f else .46f
+        compareAction.contentDescription=context.word(if(compareAction.isEnabled) "Compare selected photos" else "Select two photos to compare")
         keepAllAction.isEnabled=!deleting; toggleAction.isEnabled=!deleting
         val checked=displayed()?.name in selected
-        toggleAction.text=if(checked) "✓ Selected" else "Select"
-        toggleAction.contentDescription=if(checked) "Deselect this burst photo" else "Select this burst photo"
-        toggleAction.setTextColor(if(checked) GOLD else WHITE)
+        toggleAction.text=context.word(if(checked) "✓ Selected" else "Select")
+        toggleAction.contentDescription=context.word(if(checked) "Deselect this burst photo" else "Select this burst photo")
+        toggleAction.setTextColor(if(checked) context.camTheme.accent else context.camTheme.text)
         subtitle.text=when {
-            reviewing -> "Photo ${framePosition+1} of ${frames.size}  ·  ${selected.size} selected"
-            group!=null -> "${group.burstCount} ${if(group.burstCount==1) "photo" else "photos"}  ·  Open to review"
+            reviewing -> context.word("Photo %1\$d of %2\$d · %3\$d selected",framePosition+1,frames.size,selected.size)
+            group!=null -> context.word("%d photos · Open to review",group.burstCount)
             else -> ""
         }
     }
@@ -438,8 +481,8 @@ internal class GalleryView(context: Context, private val store:CaptureStore, ini
         val confirmation=if(selected.raw==null) "Delete this photo from your device? This can't be undone."
             else "Delete this photo's JPEG and RAW files from your device? This can't be undone."
         if(deleteDialog?.isShowing==true) return
-        val dialog=android.app.AlertDialog.Builder(context).setTitle("Delete photo?").setMessage(confirmation)
-            .setNegativeButton("Cancel",null).setPositiveButton("Delete") { _,_ ->
+        val dialog=android.app.AlertDialog.Builder(context).setTitle(context.word("Delete photo?")).setMessage(context.word(confirmation))
+            .setNegativeButton(context.word("Cancel"),null).setPositiveButton(context.word("Delete")) { _,_ ->
                 if(disposed||deleting||items.getOrNull(position)!=selected) return@setPositiveButton
                 deleting=true; deleteAction.isEnabled=false
                 executor.execute {
@@ -457,7 +500,7 @@ internal class GalleryView(context: Context, private val store:CaptureStore, ini
                                 // An interrupted RAW pair operation can leave the JPEG, so re-read the index.
                                 items.clear(); items.addAll(store.galleryItems())
                                 if(items.isEmpty()) close() else { position=position.coerceAtMost(items.lastIndex); load() }
-                                Toast.makeText(context,"The selected photo couldn't be fully deleted.",Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context,context.word("The selected photo couldn't be fully deleted."),Toast.LENGTH_SHORT).show()
                             }
                         }
                     }
@@ -473,8 +516,8 @@ internal class GalleryView(context: Context, private val store:CaptureStore, ini
         val isCover=item.burstId!=null
         deleteAction.visibility=if(item.video||isCover||inspecting!=null) View.GONE else View.VISIBLE
         shareAction.visibility=if(isCover) View.GONE else View.VISIBLE
-        title.text=if(inspecting!=null) "BURST REVIEW" else
-            "${if(isCover) "BURST" else if(item.video) "VIDEO" else if(item.raw!=null) "RAW + JPEG" else "PHOTO"}  ${position+1} / ${items.size}"
+        title.text=if(inspecting!=null) context.word("BURST REVIEW") else
+            "${context.word(if(isCover) "BURST" else if(item.video && item.name.startsWith("VID_60FPS_")) "60 FPS COPY" else if(item.video) "VIDEO" else if(item.raw!=null) "RAW + JPEG" else "PHOTO")}  ${position+1} / ${items.size}"
         showBurstControls()
         (media.layoutParams as LayoutParams).let {
             it.topMargin=context.dp(if(isCover||inspecting!=null) 86 else 74)
@@ -488,7 +531,7 @@ internal class GalleryView(context: Context, private val store:CaptureStore, ini
             val controller=MediaController(context).apply{setAnchorView(stage)}
             stage.setMediaController(controller); stage.setVideoURI(item.uri)
             stage.setOnPreparedListener { stage.seekTo(1); controller.show(1800) }
-            stage.setOnErrorListener { _,_,_-> Toast.makeText(context,"Video unavailable",Toast.LENGTH_SHORT).show(); true }
+            stage.setOnErrorListener { _,_,_-> Toast.makeText(context,context.word("Video unavailable"),Toast.LENGTH_SHORT).show(); true }
             video=stage
             return
         }
@@ -501,8 +544,8 @@ internal class GalleryView(context: Context, private val store:CaptureStore, ini
             if(e.actionMasked==MotionEvent.ACTION_UP){
                 val delta=e.x-down
                 when {
-                    delta>context.dp(50) -> step(-1)
-                    delta < -context.dp(50) -> step(1)
+                    delta*(if(context.camRtl) -1f else 1f)>context.dp(50) -> step(-1)
+                    delta*(if(context.camRtl) -1f else 1f) < -context.dp(50) -> step(1)
                     else -> image.performClick()
                 }
             }
@@ -516,7 +559,7 @@ internal class GalleryView(context: Context, private val store:CaptureStore, ini
         }
     }
     fun release(){
-        disposed=true; token++; deleteDialog?.dismiss(); video?.stopPlayback(); executor.shutdown()
+        disposed=true; token++; closeComparison(); deleteDialog?.dismiss(); video?.stopPlayback(); executor.shutdown()
         media.removeAllViews()
     }
 }

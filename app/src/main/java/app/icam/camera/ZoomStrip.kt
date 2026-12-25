@@ -5,6 +5,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.LinearLayout
+import android.widget.TextView
 import kotlin.math.abs
 
 /** One touch surface for the pill; preset children keep their accessible click actions. */
@@ -50,6 +51,7 @@ internal class ZoomStrip(
     }
 
     override fun onTouchEvent(event:MotionEvent):Boolean {
+        if(!isEnabled) return false
         when(event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 endGesture(false)
@@ -89,4 +91,10 @@ internal class ZoomStrip(
     }
 
     companion object { const val OPEN_DELAY_MS=180L }
+}
+
+internal fun TextView.styleZoomPreset(chosen:Boolean) {
+    val palette=context.camTheme
+    setTextColor(if(chosen) palette.accent else palette.text)
+    background=if(chosen) palette.surface(context,22,true) else null
 }
