@@ -536,7 +536,11 @@ class CameraActivity : ComponentActivity() {
         centerAt(gallery,directional(edge),baseline,u(48)); centerAt(flip,directional(w-edge),baseline,u(50))
         centered(bar,baseline,min(u(225),w-2*edge-u(54)),u(47))
         val zoomHeight=u(42)
-        val zoomTop=if(photoZoom) shutterTop-u(if(dockFourThree) 24 else 4)-zoomHeight else zoomY-u(21)
+        val zoomTop=when {
+            dockFourThree -> shutterTop-u(24)-zoomHeight
+            photoZoom -> shutterTop-u(4)-zoomHeight
+            else -> zoomY-u(21)
+        }
         zoomRow.layoutParams=FrameLayout.LayoutParams(-2,zoomHeight,Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin=zoomTop }
         val dialWidth=if(dockFourThree) realWidth else w
         zoomDial.dockValueToStrip=dockReadout

@@ -130,7 +130,7 @@ class Icam5Test {
             }
             dial.visibility=View.INVISIBLE
             render(root,"${mode.lowercase()}-${ratio.lowercase()}-presets")
-            assertEquals(if(mode=="PHOTO") (if(dock) 24 else 4) else 17,shutter.top-presets.bottom)
+            assertEquals(if(dock) 24 else if(mode=="PHOTO") 4 else 17,shutter.top-presets.bottom)
             assertEquals(!dock,dial.showStripDivider)
             if(!dock) continue
             assertTrue(dial.dockValueToStrip)
