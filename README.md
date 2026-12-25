@@ -4,7 +4,7 @@ A standalone Android camera app inspired by the iPhone 18 Pro Camera layout. The
 
 ## Download
 
-Download the signed **`icam.apk`** from **Assets** on the [icam 5.0.0 release page](https://github.com/SilentC0bra/icam/releases/tag/v5.0.0). Use this APK, not a source archive or `icam-unsigned.apk`. If you already have icam, install the update without uninstalling first. You need access to this private repository to download the APK.
+Download the signed **`icam.apk`** from **Assets** on the [icam 5.0.0 release page](https://github.com/SilentC0bra/icam/releases/tag/v5.0.0). Use this APK, not a source archive or `icam-unsigned.apk`. If you already have icam, install the update without uninstalling first.
 
 The release page has the release notes and the source archive for this exact version. To build v5.0.0, use the `v5.0.0` tag rather than the default branch.
 
@@ -46,4 +46,4 @@ The signing command prompts for passwords in your terminal. Do not put them in a
 
 ## Signing updates
 
-The root `icam-unsigned.apk` is a historical signing input, not an installer or a v5 build. An update to the distributed APK must keep its package name and use the same signing certificate, recorded in `icam-release-certificate.sha256`. Never commit a signing key or password. The repository's existing GitHub signing job only runs while the repository is private.
+The root `icam-unsigned.apk` is a historical signing input, not an installer or a v5 build. An update to the distributed APK must keep its package name and use the same signing certificate, recorded in `icam-release-certificate.sha256`. Never commit a signing key or password. The release-signing workflow does not run in this public repository.
